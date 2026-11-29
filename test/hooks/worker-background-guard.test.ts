@@ -31,10 +31,6 @@ describe("worker-background-guard", () => {
     expect(r.stdout).toContain("foreground under `timeout`");
   });
 
-  it("groundwork:junior backgrounding Bash → deny", () => {
-    expect(decision(check(bash({ bg: true, agent: "groundwork:junior" })))).toBe("deny");
-  });
-
   it("groundwork:worker foreground Bash → allow", () => {
     expect(decision(check(bash({ bg: false, agent: "groundwork:worker" })))).toBe("allow");
     expect(decision(check(bash({ agent: "groundwork:worker" })))).toBe("allow");

@@ -6,9 +6,8 @@
 - Shared types land first, in a tracer-bullet slice. Each file has one owner per wave.
 - A wave with one slice on nontrivial work means decompose harder.
 - Mark a slice blocked only when it consumes another's output or edits the same file. A single shared resource (one live controller, one Slack app, one device) serializes only the steps that use it. Code and tests fan out, while deploys and live checks take turns. Same-file slices in one wave use separate worktrees rebased on main, and each reports its base sha. Hidden shared resources (migration numbers, fixed scratch filenames, ports) count as a shared file: assign each in the brief or set the merge order.
-- Route by size. Three or more files, or two or more behaviours, goes to a sub-coordinator that splits it into at least two slices. Smaller work goes straight to one implementer.
+- Shard first. An item that touches three or more files or two or more behaviours is cut by the lead into file-disjoint shards, each with one outcome and its own check command, and every shard gets its own worker in the same message. No sub-coordinator tier. Sonnet takes a shard whose brief names the files and the change; Opus takes a shard that needs a design call.
 - Fan out a whole wave in one message.
-- A leaf is mechanical when the brief can name every file and the exact change: a rename, a given pattern, call-site updates, a specified test. Those go to `groundwork:junior`. Anything needing a design call stays with poteto-agent.
 
 ## Brief content
 
@@ -20,13 +19,29 @@
 - Name the one or two poteto-mode principles that fit the task, each with the absolute path of its leaf (`<pstack>/skills/principle-<title>/SKILL.md`), and tell the worker to read them before it starts and to say in its receipt what each one changed. Workers get the Principles index but open a leaf only when the brief names it: in moor, 10 of 136 workers read one (2026-11-16..18). For a slow build or test loop, name Build the Lever and Encode Lessons in Structure.
 - State the commit format once. Read `.house-rules.json` yourself and put the subject format and whether a body is allowed in the brief. When the repo forbids bodies, say so and tell the worker where issue references go (the PR body, the ledger), so no worker rediscovers it or hands back "Fixes #N could not go in the commit".
 - When a check runs from outside its directory, brief `make --no-print-directory -C <dir> <target>`. Plain `make -C` prints "Entering directory" lines that break any self-test which parses the output (moor's stack-overlap test, three false reds on 2026-11-03).
-- Size each brief to one outcome a worker finishes in one run. Cutting a run mid-task costs more than letting it finish: across v3.3+ workers the cost per tool call rose only from $0.031 at under 20 calls to $0.042 at 40 to 79, while every fresh worker pays about 32k tokens of start-up context plus a coordinator turn. What makes a run expensive is context growth, so brief workers to read line ranges and to keep test output to the failing lines. Never resume a worker to keep it going; resuming carries its whole context forward.
+- Size each brief to one outcome a worker finishes in one run. Cutting a run mid-task costs more than letting it finish: across v3.3+ workers the cost per tool call rose only from $0.031 at under 20 calls to $0.042 at 40 to 79, while every fresh worker pays about 32k tokens of start-up context plus a coordinator turn. What makes a run expensive is context growth, so brief workers to read line ranges and to keep test output to the failing lines. Never resume a worker to keep it going; resuming carries its whole context forward. Aim for a run of about 15 minutes. When a brief would run longer and a file-disjoint cut exists, split it before dispatch, never mid-run. Leads that sharded this way peaked at 10 to 14 concurrent workers; the median lead peaked at 3.5 with workers running a median 845 s (2026-10-29..11-28).
 - Shared daemons (dev server, watcher, simulator) are yours. Start them in the background and give workers a log path and a status command. Workers never start or stop them.
+
+## Fold rules for Sonnet briefs
+
+Copy this section verbatim into every Sonnet brief.
+
+Stop at once, leave your edits in place, and hand back BLOCKED when any of these happens:
+
+1. A check fails and one edit inside your files doesn't fix it. The same failure on two runs in a row means fold.
+2. A failure sits in a file you don't own, or the build breaks outside your files.
+3. Going green would mean editing a test, assertion, snapshot or mock, adding a skip, or deleting a test.
+4. You want to call a failure pre-existing, flaky, unrelated or environmental. That call belongs to your caller, who can check it against base. A brief, a memory note or a test name is not proof.
+5. The brief's premise looks wrong, or the change needs a decision the brief didn't make.
+6. A port, disk or process another agent holds gets in the way.
+7. About 15 minutes pass without a green check.
+
+Past implementers broke each of these and got it wrong. They labeled red tests pre-existing with no base run, edited dozens of test files across 100+ runs, and stashed shared trees to get a baseline.
 
 ## Hand-backs
 
 - A hand-back is final only when its notification says completed. Until then, don't re-dispatch, resume or judge it. If it completes with no report, resume it once.
 - Ask for a receipt, not a summary: `file:line` rows, a verdict line, totals, under a word cap.
-- A long run is usually a stuck one, and the brief's stop rules catch it (three failed tries, 15 minutes without green), not a call count. The 40-call fold hook was retired on 2026-11-02: it turned 13% of dispatches into serial "finish X" hops and halved agents per hour against v2, for a saving inside rounding. `maxTurns` (150 on worker, 60 on junior) is a runaway cap only, and a partial hand-back from it means the brief was too big.
+- A long run is usually a stuck one, and the brief's stop rules catch it (three failed tries, 15 minutes without green), not a call count. The 40-call fold hook was retired on 2026-11-02: it turned 13% of dispatches into serial "finish X" hops and halved agents per hour against v2, for a saving inside rounding. `maxTurns` (150 on worker) is a runaway cap only, and a partial hand-back from it means the brief was too big.
 - Escalate a folded receipt; never resume the agent that folded. If the receipt names a one-edit fix, make it yourself. Otherwise dispatch a fresh worker one tier up (a Sonnet fold goes to Opus) with the receipt as its brief. Its edits are already in the tree.
 - Verify behaviour, not files. Run the brief's check command yourself and read `git diff --stat`. Open a file only when the check fails or the diff touches a file the brief didn't own.

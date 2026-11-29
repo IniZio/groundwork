@@ -4,10 +4,8 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveCallerAgentType } from "../../src/hooks/caller-agent.js";
-import { check as spawnCheck } from "../../src/hooks/agent-spawn-guard.js";
 import { check as bgCheck } from "../../src/hooks/worker-background-guard.js";
 
-const SPAWN_HOOK = new URL("../../src/hooks/agent-spawn-guard.ts", import.meta.url).pathname;
 const BG_HOOK = new URL("../../src/hooks/worker-background-guard.ts", import.meta.url).pathname;
 
 const LEAD = "2ec39a18-333e-4a33-8ddd-ca0012d376b4";
@@ -63,34 +61,6 @@ describe("resolveCallerAgentType", () => {
     expect(resolveCallerAgentType(hook("nobody"), teamsDir)).toBe("nobody");
     expect(resolveCallerAgentType(hook(undefined), teamsDir)).toBeNull();
     expect(resolveCallerAgentType(hook("artifact-download"), "/nonexistent")).toBe("artifact-download");
-  });
-});
-
-describe("agent-spawn-guard — junior spawned by a teammate worker", () => {
-  const junior = (agent_type?: string) =>
-    hook(agent_type, LEAD, { tool_name: "Agent", tool_input: { subagent_type: "groundwork:junior", prompt: "p" } });
-
-  it("teammate named artifact-download (a groundwork:worker) → allow", () => {
-    expect(spawnCheck(junior("artifact-download"), teamsDir).stdout).toBe("");
-  });
-
-  it("teammate named scout (an Explore) → deny, naming the observed caller", () => {
-    const s = spawnCheck(junior("scout"), teamsDir).stdout;
-    expect(s).toContain('"deny"');
-    expect(s).toContain("caller agent_type: Explore");
-  });
-
-  it("main thread → deny still names the main thread", () => {
-    expect(spawnCheck(junior(), teamsDir).stdout).toContain("caller agent_type: main thread");
-  });
-
-  it("as the harness runs it, with CLAUDE_CONFIG_DIR pointing at the fixture", () => {
-    const r = spawnSync("bun", [SPAWN_HOOK], {
-      input: JSON.stringify(junior("artifact-download")), encoding: "utf8",
-      env: { ...process.env, CLAUDE_CONFIG_DIR: cfgDir },
-    });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toBe("");
   });
 });
 

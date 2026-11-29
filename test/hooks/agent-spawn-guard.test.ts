@@ -8,11 +8,10 @@ import { check, setPotetoPath } from "../../src/hooks/agent-spawn-guard.js";
 
 const HOOK = new URL("../../src/hooks/agent-spawn-guard.ts", import.meta.url).pathname;
 
-function agent(subagent_type: string, caller?: string, model?: string) {
+function agent(subagent_type: string, model?: string) {
   return {
     tool_name: "Agent",
     tool_input: { subagent_type, prompt: "p", ...(model ? { model } : {}) },
-    ...(caller ? { agent_type: caller, agent_id: "abc123" } : {}),
   };
 }
 
@@ -29,29 +28,6 @@ function out(result: { stdout: string }) {
   return { decision: h.permissionDecision, model: h.updatedInput?.model, prompt: h.updatedInput?.prompt };
 }
 
-describe("agent-spawn-guard — junior caller", () => {
-  it("main thread spawning groundwork:junior → deny", () => {
-    expect(out(check(agent("groundwork:junior"))).decision).toBe("deny");
-  });
-
-  it("another subagent spawning groundwork:junior → deny", () => {
-    expect(out(check(agent("groundwork:junior", "general-purpose"))).decision).toBe("deny");
-  });
-
-  it("groundwork:worker spawning groundwork:junior → allow, input untouched", () => {
-    expect(check(agent("groundwork:junior", "groundwork:worker")).stdout).toBe("");
-  });
-
-  it("pstack:poteto-agent spawning groundwork:junior → deny", () => {
-    expect(out(check(agent("groundwork:junior", "pstack:poteto-agent"))).decision).toBe("deny");
-  });
-
-  it("the deny names the allowed caller", () => {
-    const s = check(agent("groundwork:junior")).stdout;
-    expect(s).toContain("groundwork:worker");
-  });
-});
-
 describe("agent-spawn-guard — Explore model", () => {
   it("Explore with no model → allow on sonnet, rest of input kept", () => {
     const r = out(check(agent("Explore")));
@@ -61,7 +37,7 @@ describe("agent-spawn-guard — Explore model", () => {
   });
 
   it("Explore with an explicit model → left alone", () => {
-    expect(check(agent("Explore", undefined, "opus")).stdout).toBe("");
+    expect(check(agent("Explore", "opus")).stdout).toBe("");
   });
 
   it("other agent types → left alone", () => {
@@ -81,11 +57,11 @@ describe("agent-spawn-guard — poteto-agent model", () => {
   });
 
   it("poteto-agent with a blank model → deny", () => {
-    expect(out(check(agent("pstack:poteto-agent", undefined, " "))).decision).toBe("deny");
+    expect(out(check(agent("pstack:poteto-agent", " "))).decision).toBe("deny");
   });
 
   it("poteto-agent with an explicit model → allow, rerouted to groundwork:worker", () => {
-    const r = check(agent("pstack:poteto-agent", undefined, "opus"));
+    const r = check(agent("pstack:poteto-agent", "opus"));
     expect(out(r).decision).toBe("allow");
     expect(updated(r)).toEqual({ subagent_type: "groundwork:worker", prompt: "p", model: "opus" });
   });
@@ -95,7 +71,7 @@ describe("agent-spawn-guard — poteto-agent model", () => {
   });
 
   it("groundwork:worker with an explicit model → allow, input untouched", () => {
-    expect(check(agent("groundwork:worker", undefined, "sonnet")).stdout).toBe("");
+    expect(check(agent("groundwork:worker", "sonnet")).stdout).toBe("");
   });
 });
 
@@ -135,12 +111,9 @@ describe("agents/worker.md — drift from pstack's poteto-agent", () => {
 });
 
 describe("agent-spawn-guard — as the harness runs it", () => {
-  it("spawned by path, denies main-thread junior and sets Explore model", () => {
+  it("spawned by path, sets Explore model and denies a poteto-agent with no model", () => {
     const run = (payload: unknown) =>
       spawnSync("bun", [HOOK], { input: JSON.stringify(payload), encoding: "utf8" });
-    const j = run(agent("groundwork:junior"));
-    expect(j.status).toBe(0);
-    expect(out({ stdout: j.stdout }).decision).toBe("deny");
     const e = run(agent("Explore"));
     expect(e.status).toBe(0);
     expect(out({ stdout: e.stdout }).model).toBe("sonnet");
@@ -163,7 +136,7 @@ describe("agent-spawn-guard — as the harness runs it", () => {
         JSON.stringify({ plugins: { "pstack@x": [{ installPath: install, version: "0.15.36" }] } }),
       );
       const r = spawnSync("bun", [HOOK], {
-        input: JSON.stringify(agent("pstack:poteto-agent", undefined, "opus")),
+        input: JSON.stringify(agent("pstack:poteto-agent", "opus")),
         encoding: "utf8",
         env: { ...process.env, HOME: join(tmp, "home"), CLAUDE_CONFIG_DIR: cfg },
       });
@@ -183,7 +156,7 @@ describe("agent-spawn-guard — poteto-mode path", () => {
 
   it("groundwork:worker spawned directly gets the path line appended", () => {
     setPotetoPath("/c/pstack/1.0.0/skills/poteto-mode/SKILL.md");
-    const r = out(check(agent("groundwork:worker", undefined, "sonnet")));
+    const r = out(check(agent("groundwork:worker", "sonnet")));
     expect(r.decision).toBe("allow");
     expect(r.prompt).toBe("p\npoteto-mode SKILL.md: /c/pstack/1.0.0/skills/poteto-mode/SKILL.md");
   });

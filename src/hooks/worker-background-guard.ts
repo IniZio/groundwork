@@ -1,5 +1,5 @@
 /**
- * Denies a background Bash call from groundwork:worker or groundwork:junior.
+ * Denies a background Bash call from groundwork:worker.
  * A worker's background process dies with its turn, and the idle hand-back carries no receipt,
  * so the coordinator pays for the run and still has to do the check itself.
  */
@@ -13,7 +13,7 @@ function deny(r: string): HookResult {
   return { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: r } }) + "\n", stderr: "", exit: 0 };
 }
 
-export const GUARDED_AGENTS = ["groundwork:worker", "groundwork:junior"];
+export const GUARDED_AGENT = "groundwork:worker";
 
 export const REASON =
   "worker-background-guard: a background command dies when your turn ends, and an idle hand-back carries no receipt. " +
@@ -23,7 +23,7 @@ export function check(input: unknown, teamsDir?: string): HookResult {
   try {
     const inp = (input ?? {}) as Record<string, unknown>;
     if (inp.tool_name !== "Bash") return allow();
-    if (!GUARDED_AGENTS.includes(resolveCallerAgentType(inp, teamsDir) ?? "")) return allow();
+    if (resolveCallerAgentType(inp, teamsDir) !== GUARDED_AGENT) return allow();
     const ti = (inp.tool_input ?? {}) as Record<string, unknown>;
     if (ti.run_in_background === true) return deny(REASON);
   } catch { /* fail-open */ }

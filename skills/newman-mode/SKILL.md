@@ -16,6 +16,7 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
 | Briefing, slicing or dispatching subagents | `references/briefs.md` |
 | Creating a Rust or Go project, or setting up its lint, format or CI | `playbooks/<lang>-project.md` |
 | A stack merged, disk above 80%, or asked to clean up worktrees | `playbooks/worktree-cleanup.md` |
+| A network call, fetch or push is slow | `playbooks/slow-network.md` |
 | A merge wave landed, or a hand-back shows a check or wait over 2 minutes | the `groundwork:reflect-project` skill |
 
 ## Questions and replies
@@ -73,7 +74,7 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
 - Treat an unexpected process, session or host death as an incident and use the Runtime forensics playbook. Find the cause before respawning workers on the same host. Their own work may be what killed it.
 - Name a cause only with evidence tied to the incident by timestamp. Counters cumulative since boot prove nothing. Ask which mechanism produces exactly the observed blast radius. While the deciding log is unread, the cause is unconfirmed: don't change how workers run on it, and don't hand the confirming check to the user. Reproduce destructive bugs in a namespace with a canary process and a syscall trace. Before blaming a server for a client's symptom, read the client's args or config to see what it really connects to.
 - Check every reassurance ("harmless", "no other file affected") at its source before relying on it.
-- Every standing order carries its reason. When the reason is disproved, retire or re-justify the order in the same edit.
+- Every standing order carries its reason. When the reason is disproved, retire or re-justify the order in the same edit. When the reason is a defect in your own product (for example "no push while a task is starting, a deploy drops it"), the order is a bug ticket first: dispatch the fix in the same turn you write the order, and retire the order when the fix lands.
 
 ## Subagents and sessions
 
@@ -84,6 +85,7 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
   - Clerk work: `groundwork:git` for commits, branches, pushes and PRs with paths and messages you give it. `groundwork:tracker` for Linear or GitHub issue operations whose fields you give it. Rebases, conflicts, partial staging and issue prose stay with you.
 - Give every round, fix rounds and live proofs included, to a fresh worker with the prior report and branch, per poteto-mode. Don't spawn named teammates. In moor, cost per merged PR rose from $4.62 (one-shot workers, 2026-10-25..11-01) to $10.59 (named teammates, 2026-11-07..16) with fewer PRs per work-hour, because long-lived Opus teammates re-read 150k+ context every call (`evals/session-metrics/teams-review-2026-11-16.md`).
 - You run no command over 60 seconds in the foreground while a ready item is idle. Start it with `run_in_background`, dispatch the next item, and read the result when its notification arrives. In v3.3+ sessions foreground Bash took 18% of coordinator-active time, against 2% in v2.
+- Before any wait on a service, look for its event stream or watch command and hold one connection in the background. A sleep loop over a list call is a miss: in moor a coordinator polled a list endpoint every 60 s for over an hour while the service served an event stream for exactly that.
 - Brief workers to run long suites in the foreground under `timeout` and hand back only with results. Don't resume an agent that is waiting on a background job: it hands back "still waiting" each time. Watch the job yourself or give the finish to a fresh agent.
 - For questions about another project (a plugin, a provider, a tool the user owns), message that project's Claude session with `SendMessage`. Check that you picked the right session. Send friction with a tool or skill to its owning session as a triage item. Don't work around it silently.
 

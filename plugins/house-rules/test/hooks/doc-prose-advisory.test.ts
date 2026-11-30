@@ -1,4 +1,5 @@
 import { describe, test, expect } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { makeRepo, runPluginHook } from "./commit-sandbox.js";
 
 const LONG = Array.from({ length: 30 }, (_, i) => `word${i}`).join(" ") + ".";
@@ -30,6 +31,24 @@ describe("doc prose advisory", () => {
   test("an Edit is checked on its new_string, and README.md counts", () => {
     const repo = makeRepo({ rules: { "pr-body": "error" } });
     const r = advise(repo, "Edit", { file_path: `${repo}/README.md`, old_string: "a", new_string: "One; two." });
+    expect(r.out.additionalContext).toContain("semicolon");
+  });
+
+  test("an Edit inside a fenced block or a table is read with the file's context", () => {
+    const repo = makeRepo({ rules: { "pr-body": "error" } });
+    const yaml = "result: pull_request\ngates:\n  plan:\n    approval: none";
+    const row = `| a | ${LONG} |`;
+    mkdirSync(`${repo}/docs`, { recursive: true });
+    writeFileSync(`${repo}/docs/z.md`, `# Title\n\n\`\`\`yaml\n${yaml}\n\`\`\`\n\n| k | v |\n| - | - |\n${row}\n`);
+    expect(advise(repo, "Edit", { file_path: `${repo}/docs/z.md`, old_string: "x", new_string: yaml }).out).toBeNull();
+    expect(advise(repo, "Edit", { file_path: `${repo}/docs/z.md`, old_string: "x", new_string: row }).out).toBeNull();
+  });
+
+  test("an Edit whose prose breaks a rule in the written file is still reported", () => {
+    const repo = makeRepo({ rules: { "pr-body": "error" } });
+    mkdirSync(`${repo}/docs`, { recursive: true });
+    writeFileSync(`${repo}/docs/w.md`, "# Title\n\nOne; two.\n");
+    const r = advise(repo, "Edit", { file_path: `${repo}/docs/w.md`, old_string: "x", new_string: "One; two." });
     expect(r.out.additionalContext).toContain("semicolon");
   });
 

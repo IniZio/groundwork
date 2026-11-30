@@ -65,6 +65,15 @@ describe("question-ledger", () => {
     expect(blocked(hook([user("hi"), asst(text("Merge #920 now?"))]))).toBe(true);
   });
 
+  it("a reply that already passed Stop is not re-read when a task notification wakes the next turn", () => {
+    const summary = { type: "system", subtype: "stop_hook_summary" };
+    const notify = user("<task-notification>\n<task-id>a1</task-id>\n</task-notification>");
+    const earlier = asst(text("Ship it? Recommend: yes"));
+    const final = asst(text("#27 Ship it? Recommend: yes"));
+    expect(hook([user("hi"), earlier, summary, notify, final]).stdout).toBe("");
+    expect(blocked(hook([user("hi"), earlier, notify, final]))).toBe(true);
+  });
+
   it("no mod marker for the session allows silently, even with a prose question", () => {
     const r = hook([user("hi"), asst(text("Should I proceed?"))], {}, { live: false });
     expect(r.status).toBe(0);

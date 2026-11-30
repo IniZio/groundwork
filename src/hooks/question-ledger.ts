@@ -60,11 +60,14 @@ export function isGenuineUser(entry: TranscriptEntry): boolean {
   return blocks(entry).some((b) => isText(b) && !b.text.trimStart().startsWith("<"));
 }
 
-/** Entries split at each genuine user message; the first slice precedes the first one, the last follows the final one. */
+const isStopSummary = (e: TranscriptEntry) => e.type === "system" && e.subtype === "stop_hook_summary";
+
+/** Entries split at each genuine user message and after each finished Stop, since a reply that already ended its turn is not this reply. A task notification wakes a new turn without a genuine user message. */
 function turnSlices(entries: TranscriptEntry[]): TranscriptEntry[][] {
   const slices: TranscriptEntry[][] = [[]];
   for (const e of entries) {
     if (isGenuineUser(e)) slices.push([]);
+    else if (isStopSummary(e)) slices.push([]);
     else slices.at(-1)!.push(e);
   }
   return slices;

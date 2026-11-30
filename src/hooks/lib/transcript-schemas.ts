@@ -9,6 +9,7 @@ export type Block = TextBlock | ToolUseBlock | ToolResultBlock | OtherBlock;
 
 export interface TranscriptEntry {
   type?: string;
+  subtype?: string;
   isSidechain?: boolean;
   isMeta?: boolean;
   message?: { content?: string | Block[] };
@@ -45,6 +46,7 @@ export const entrySchema: AnySchema = {
   type: "object",
   properties: {
     type: str,
+    subtype: str,
     isSidechain: { type: "boolean" },
     isMeta: { type: "boolean" },
     message: {

@@ -53,7 +53,7 @@ pstack's `opening-a-pr.md` sets the sections. Use `##` headings in this order an
 4. `## Tradeoffs`. Only rejected alternatives a reviewer would ask about.
 5. `## Blast Radius`. Who or what it touches, and why that is safe or risky.
 6. `## Verification`. Each bullet is a real run and what it showed, with the output attached per "Show the proof".
-7. `## Review tier`. Must, should, optional or skip, with the stack position.
+7. `## Review tier`. Must, should, optional or skip, with the merge order.
 
 The body holds at most 200 words. Headings count. A code span counts as one word and a link counts by its label. Fenced code, images and `<details>` blocks do not count, so long proof goes in `<details>`.
 

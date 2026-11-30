@@ -1,6 +1,6 @@
 ---
 name: newman-mode
-description: "Newman's working conventions: numbered decisions, act through to the milestone, reuse before building, reviewer-facing prose, proof that can fail, time-boxed agents, stacked PRs. Use for Newman, /newman-mode, or requests to work in Newman's style."
+description: "Newman's working conventions: numbered decisions, act through to the milestone, reuse before building, reviewer-facing prose, proof that can fail, time-boxed agents, fork PRs. Use for Newman, /newman-mode, or requests to work in Newman's style."
 disable-model-invocation: true
 allowed-tools: Bash(bun "${CLAUDE_PLUGIN_ROOT}/scripts/poteto-mode.ts" "${CLAUDE_PLUGIN_ROOT}")
 ---
@@ -15,7 +15,7 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
 | Claiming a test, check or fix works, or reviewing a worker's claim | `references/proof.md` |
 | Briefing, slicing or dispatching subagents | `references/briefs.md` |
 | Creating a Rust or Go project, or setting up its lint, format or CI | `playbooks/<lang>-project.md` |
-| A stack merged, disk above 80%, or asked to clean up worktrees | `playbooks/worktree-cleanup.md` |
+| A PR merged, disk above 80%, or asked to clean up worktrees | `playbooks/worktree-cleanup.md` |
 | A network call, fetch or push is slow | `playbooks/slow-network.md` |
 | A merge wave landed, or a hand-back shows a check or wait over 2 minutes | the `groundwork:reflect-project` skill |
 
@@ -34,10 +34,10 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
 
 ## Autonomy
 
-- After a plan is approved ("go", "proceed", "yes start"), run it to the milestone. Commit, push, open PRs and restack without checking in.
+- After a plan is approved ("go", "proceed", "yes start"), run it to the milestone. Commit, push to your fork and open PRs without checking in.
 - Read a user's order ("1 first, then 3 and 4") as priority, not dependency. On start or resume, check the whole list before deep-diving item 1. For each pair of items, look for shared files, symbols, an open design call or a single live resource, and state the result in one line. Start every item with no overlap in the same wave. Announce it ("starting 2 and 3 in parallel; say stop if not") and go. Never ask whether to start independent work, because a queue the user didn't ask for wastes their time.
 - Stop only at stop points the user named ("stop at a local commit", "then /pause"). Use the pstack pause flow when asked to pause. The handoff lists next actions by priority, each with `blocked by:` (an item, a file, a shared resource, or `none`), and quotes the user's own ordering words. It also carries the standing brief requirements for workers. A numbered list without blockers reads as a strict queue the user never asked for.
-- "merged" means the user merged it. Rebase the rest of the stack onto its parent, fix conflicts, `--force-with-lease` your own branches, re-pin PR body permalinks and keep going. Never force-push main.
+- "merged" means the user merged it. Rebase each remaining branch onto `oursky/main` and fix conflicts. A branch with an open PR is never force-pushed: close the PR, push the rebased branch, reopen it and re-pin its body permalinks, per the handbook. Then open the PRs that waited on the merge and keep going. Never push to the upstream remote.
 - Never open a PR or issue on a third-party upstream, the Oursky handbook included, until the user approves. Push patches to a fork first.
 - Say no when an addition doesn't earn its place. The user asks "why do we need that" often. Have the answer before you add it.
 - When a gate or hook blocks you, decide whether it is right (fix the work) or its letter misses its intent (say so and report the gate as a defect). Never reword input just to get past it, including Claude Code's safety classifier.
@@ -67,7 +67,7 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
 - Time-box work. A struggling agent gets 15 minutes without progress, QA gets 30. Then stop and report, or hand the task to a stronger model.
 - Confirm resource cleanup (boxes, VMs, worktrees) on success, failure and cancel.
 - Tests that send signals, delete files or touch host state run isolated (a user and pid namespace or a VM), including mutation loops. Review the test's teardown, not only the product code. A green run outside isolation is weak evidence. Never shell out to `kill` with a negative pid: procps reads `-1456` as `kill(-1)`. Use the syscall.
-- Before calling PRs ready, and after every rebase even without conflicts, run their suites and every CI gate (lint, audit) locally on current main with them merged together. While main is red, CI hides new failures, so test each PR on top of the fix yourself. When parallel units touch the same symbol, stack them or set the merge order in the briefs.
+- Before calling PRs ready, and after every rebase even without conflicts, run their suites and every CI gate (lint, audit) locally on current main with them merged together. While main is red, CI hides new failures, so test each PR on top of the fix yourself. When parallel units touch the same symbol, serialize them or set the merge order in the briefs.
 
 ## Incidents
 
@@ -91,8 +91,8 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
 
 ## Process
 
-- Ship as stacked PRs with `gh stack`, one purpose per PR, about 1000 reviewed lines or less. A self-contained unit may stay larger. Load the gh-stack skill before the first `gh stack` command; it covers recovery after a squash merge. Publish each approved branch at once. Don't wait for merges.
-- After any merge wave, check every PR's base branch, that main contains the top of the stack, main's CI, and every open PR's mergeable state, before you reply. The user should never be the one to report red CI or a conflict. Then run `playbooks/worktree-cleanup.md`.
+- Ship from a personal fork per the Oursky handbook (`handbook:dev-git` skill). Remotes are named after their owner (`oursky` upstream, your GitHub user for the fork), never `origin`. One short-lived dash-named topic branch per PR, one purpose per PR, about 1000 reviewed lines or less. A self-contained unit may stay larger. Rebase on `oursky/main` before opening the PR, which targets `oursky/main`. No `gh stack` and no stacked PRs: work spanning several PRs merges into main one PR at a time behind a feature flag from the first PR. Open each independent branch's PR at once; a branch that needs an unmerged one opens after that merge. Merges are `--no-ff` with a descriptive message, never squash.
+- After any merge wave, check every PR's base is `oursky/main`, that main contains each merged branch, main's CI, and every open PR's mergeable state, before you reply. The user should never be the one to report red CI or a conflict. Then run `playbooks/worktree-cleanup.md`.
 - Commit after every verified wave, before the next one starts. Stage explicit paths. Workers never run `git stash`, `reset`, `checkout`, `restore` or `clean`.
 - Worktrees go under the repo's `.worktrees/`, never as siblings in the parent folder. Before creating the first one, make sure `.git/info/exclude` lists `.worktrees/` so it is never committed. Use one build target per worktree and delete the target after merge.
 

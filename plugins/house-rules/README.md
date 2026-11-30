@@ -55,7 +55,7 @@ Repo-level config lives in `.house-rules.json` at the repo root:
 
 | Rule | Allowed values |
 |---|---|
-| commit-message | severity `off` or `error` (default `error`); `preset`: `handbook`, `conventional`, or `subject-only` |
+| commit-message | severity `off` or `error` (default `error`); `preset`: `handbook`, `conventional`, `subject-only`, or `scoped` |
 | comment-density | severity `error` only; no options (the cap is fixed at 5 comment lines per 100 added lines) |
 | artifact-structure | severity `error` only; options `govern`, `types`, `forbidden` (see Doc-type manifest below) |
 | type-escape-hatches | severity `off` or `warn` (default `warn`); option `allowInTypeGuards` (boolean, default `false`) |
@@ -72,7 +72,7 @@ The configurable options are the commit-message `preset`, the artifact-structure
 
 `allowInTypeGuards` lets no-runtime-typeof accept `typeof` inside a type guard. The rule is configured flat, as `["warn", {"allowInTypeGuards": true}]`. The nearest enclosing function decides: it must return `x is T` or `asserts x is T`. A closure nested inside a guard is a different function, so `typeof` there is still flagged. The default is `false` because a guard that leans on `typeof` is often the cast it replaces; a per-line exemption was rejected because it scatters the decision across the code instead of stating it once.
 
-Commit preset precedence: explicit config, then `.gitmessage`, then commitlint config, then git history, then the `handbook` default.
+Commit preset precedence: explicit config, then `.gitmessage`, then commitlint config, then git history (conventional first, then `scoped`: `[TICKET-1] area: description`, `android, ios: text`), then the `handbook` default.
 
 `house-rules config [--repo <dir>] [--format json]` prints the active values, the source of each, and `change with:` lines. Invalid config exits 2 with the key path and allowed values.
 

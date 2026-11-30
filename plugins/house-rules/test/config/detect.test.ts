@@ -12,6 +12,7 @@ import {
   PRESET_HANDBOOK,
   PRESET_CONVENTIONAL,
   PRESET_SUBJECT_ONLY,
+  PRESET_SCOPED,
 } from '../../src/config/detect.mjs';
 
 const env: NodeJS.ProcessEnv = { ...process.env };
@@ -221,5 +222,39 @@ describe('helper exports', () => {
     expect(CONVENTIONAL_SUBJECT_RE.test('Fix: y')).toBe(false);
     expect(CONVENTIONAL_SUBJECT_RE.test('WIP: y')).toBe(false);
     expect(CONVENTIONAL_SUBJECT_RE.test('feat:y')).toBe(false);
+  });
+});
+
+describe('detectPreset – scoped history', () => {
+  const SCOPED_SUBJECTS = [
+    '[WP-4993] ios: Gate coupon wallet on the full car park load',
+    'android, ios: bump fastlane to 2.241.2 for rubyzip and excon',
+    '[ABS-507] mtrabs: show fully voided cancelled orders in agent transaction summary',
+    'ci(ios): upload release dSYMs to Crashlytics from fastlane',
+  ];
+
+  it('PRESET_SCOPED is scoped', () => {
+    expect(PRESET_SCOPED).toBe('scoped');
+  });
+
+  it('mostly scoped history yields scoped from history', () => {
+    const repo = makeRepo();
+    commitMany(repo, (i) => SCOPED_SUBJECTS[i % SCOPED_SUBJECTS.length], 15);
+    commitMany(repo, (i) => `Update thing ${i}`, 5);
+    expect(detectPreset(repo)).toEqual({ value: 'scoped', source: 'history' });
+  });
+
+  it('mostly strict conventional history stays conventional', () => {
+    const repo = makeRepo();
+    commitMany(repo, (i) => `fix(ios): thing ${i}`, 12);
+    commitMany(repo, (i) => `Update thing ${i}`, 8);
+    expect(detectPreset(repo)).toEqual({ value: 'conventional', source: 'history' });
+  });
+
+  it('mixed history below 50% for both shapes falls back to handbook', () => {
+    const repo = makeRepo();
+    commitMany(repo, (i) => SCOPED_SUBJECTS[i % SCOPED_SUBJECTS.length], 9);
+    commitMany(repo, (i) => `Update thing ${i}`, 11);
+    expect(detectPreset(repo)).toEqual(HANDBOOK);
   });
 });

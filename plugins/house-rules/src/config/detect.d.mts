@@ -1,4 +1,4 @@
-export type Preset = 'handbook' | 'conventional' | 'subject-only'
+export type Preset = 'handbook' | 'conventional' | 'subject-only' | 'scoped'
 export type PresetSource = 'gitmessage' | 'commitlint' | 'history' | 'default'
 export interface DetectedPreset {
   value: Preset
@@ -8,6 +8,7 @@ export interface DetectedPreset {
 export declare const PRESET_HANDBOOK: 'handbook'
 export declare const PRESET_CONVENTIONAL: 'conventional'
 export declare const PRESET_SUBJECT_ONLY: 'subject-only'
+export declare const PRESET_SCOPED: 'scoped'
 export declare const CONVENTIONAL_SUBJECT_RE: RegExp
 
 export declare function hasGitMessage(repoRoot: unknown): boolean

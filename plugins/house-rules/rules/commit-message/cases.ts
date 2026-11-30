@@ -29,6 +29,14 @@ export const cases: RuleCases = {
       why: 'conventional preset: type without scope',
       code: 'feat: add login flow',
     },
+    {
+      why: 'scoped preset: ticket prefix and multi-area',
+      code: '[WP-4993] android, ios: Gate coupon wallet on the full car park load',
+    },
+    {
+      why: 'every preset skips git-generated Revert subjects',
+      code: 'Revert "[WP-4993] ios: Gate coupon wallet on the full car park load"',
+    },
   ],
   invalid: [
     {

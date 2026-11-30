@@ -13,7 +13,7 @@ export type RuleId =
   | "pr-body";
 export type RuleAlias = "stray-artifacts";
 export type Severity = "off" | "warn" | "error";
-export type Preset = "handbook" | "conventional" | "subject-only";
+export type Preset = "handbook" | "conventional" | "subject-only" | "scoped";
 
 export const RULE_IDS: readonly [
   "commit-message",
@@ -45,7 +45,7 @@ export const RULE_SEVERITIES: {
   readonly "silent-early-return-in-test": readonly ["off", "warn"];
   readonly "pr-body": readonly ["off", "error"];
 };
-export const PRESETS: readonly ["handbook", "conventional", "subject-only"];
+export const PRESETS: readonly ["handbook", "conventional", "subject-only", "scoped"];
 export const RULE_OPTION_KEYS: {
   readonly "commit-message": readonly ["preset"];
   readonly "comment-density": readonly [];

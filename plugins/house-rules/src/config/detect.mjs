@@ -1,6 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { PRESET_SCOPED, SCOPED_SUBJECT_RE } from '../../rules/commit-message/lint.mjs'
+
+export { PRESET_SCOPED }
 
 export const PRESET_HANDBOOK = 'handbook'
 export const PRESET_CONVENTIONAL = 'conventional'
@@ -60,6 +63,8 @@ export function detectPreset(repoRoot) {
   if (subjects.length > 0) {
     const matched = subjects.filter(s => CONVENTIONAL_SUBJECT_RE.test(s)).length
     if (matched / subjects.length >= 0.5) return { value: PRESET_CONVENTIONAL, source: 'history' }
+    const scoped = subjects.filter(s => SCOPED_SUBJECT_RE.test(s)).length
+    if (scoped / subjects.length >= 0.5) return { value: PRESET_SCOPED, source: 'history' }
   }
   return { value: PRESET_HANDBOOK, source: 'default' }
 }

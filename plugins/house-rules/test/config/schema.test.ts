@@ -480,7 +480,7 @@ describe("exported constants", () => {
       "silent-early-return-in-test": ["off", "warn"],
       "pr-body": ["off", "error"],
     });
-    expect(PRESETS).toEqual(["handbook", "conventional", "subject-only"]);
+    expect(PRESETS).toEqual(["handbook", "conventional", "subject-only", "scoped"]);
     expect(RULE_OPTION_KEYS).toEqual({
       "commit-message": ["preset"],
       "comment-density": [],

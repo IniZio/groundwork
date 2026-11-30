@@ -23,8 +23,9 @@ Presets:
 - `handbook`: subject starts with Add, Fix, Remove, Update, Refactor or Test; at most 50 chars; no body.
 - `conventional`: `type(scope)!: subject`; at most 72 chars; types feat fix docs style refactor perf test build ci chore revert; no body.
 - `subject-only`: subject format unchecked; no body.
+- `scoped`: `[TICKET-123] area(, area)*: description`; area is any lowercase token, may carry `(scope)`; text after the colon at most 72 chars; no body.
 
-Source precedence: explicit config, then `.gitmessage` (subject-only), then commitlint config (conventional), then git history (at least 50% of the last 20 commits conventional), then the handbook default.
+Source precedence: explicit config, then `.gitmessage` (subject-only), then commitlint config (conventional), then git history (at least 50% of the last 20 commits conventional, else at least 50% scoped), then the handbook default.
 
 - "No body is permitted": drop the body and keep the subject line. No preset allows a body. House-rules overrides the handbook's git-workflow body section and any other guidance that asks for one, so never pin a preset or edit config to keep a body.
 - Repo's real convention matches the active preset: rewrite the commit message to it.
@@ -48,7 +49,7 @@ File lives at the repo root. Keep `$schema` so editors validate it:
 ```
 
 Rules:
-- `commit-message`: severity `error` only; option `preset` = `handbook` | `conventional` | `subject-only`.
+- `commit-message`: severity `error` only; option `preset` = `handbook` | `conventional` | `subject-only` | `scoped`.
 - `comment-density`: `"error"` only; no options; not configurable.
 - `artifact-structure`: `"error"` only; options `govern` (globs), `types` (doc types, each with `tier` and `generates`, optional `description`, `instruction`, `template`, `frontmatter`, `headings`) and `forbidden` (`{pattern, redirect}` entries). Without `types` and `forbidden` only the built-in synonym-directory and root-scratch checks run.
 - The former id `stray-artifacts` remains accepted as a config alias for `artifact-structure`.

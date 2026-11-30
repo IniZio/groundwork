@@ -31,7 +31,7 @@ export const RULE_SEVERITIES = Object.freeze({
   "silent-early-return-in-test": WARN_SEVERITIES,
   "pr-body": OPT_IN_SEVERITIES,
 });
-export const PRESETS = Object.freeze(["handbook", "conventional", "subject-only"]);
+export const PRESETS = Object.freeze(["handbook", "conventional", "subject-only", "scoped"]);
 export const RULE_OPTION_KEYS = Object.freeze({
   "commit-message": Object.freeze(["preset"]),
   "comment-density": Object.freeze([]),

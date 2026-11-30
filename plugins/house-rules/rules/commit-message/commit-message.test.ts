@@ -4,6 +4,7 @@ import {
   PRESET_HANDBOOK,
   PRESET_CONVENTIONAL,
   PRESET_SUBJECT_ONLY,
+  PRESET_SCOPED,
 } from './lint.mjs'
 
 // --- handbook preset ---
@@ -182,4 +183,75 @@ describe('preset defaults and constants', () => {
   it('PRESET_SUBJECT_ONLY is subject-only', () => {
     expect(PRESET_SUBJECT_ONLY).toBe('subject-only')
   })
+})
+
+describe('lintCommitMessage – scoped preset', () => {
+  const opts = { preset: PRESET_SCOPED } as const
+  const ok = (m: string) => expect(lintCommitMessage(m, opts).violations).toHaveLength(0)
+  const bad = (m: string) => expect(lintCommitMessage(m, opts).violations.length).toBeGreaterThan(0)
+
+  it('PRESET_SCOPED is scoped', () => {
+    expect(PRESET_SCOPED).toBe('scoped')
+  })
+
+  it('passes ticket prefix with area', () => {
+    ok('[WP-4993] ios: Gate coupon wallet on the full car park load')
+  })
+
+  it('passes ticket prefix with an area that has no dash', () => {
+    ok('[ABS-507] mtrabs: show fully voided cancelled orders in agent transaction summary')
+  })
+
+  it('passes multi-area subject', () => {
+    ok('android, ios: bump fastlane to 2.241.2 for rubyzip and excon')
+  })
+
+  it('passes area(scope)', () => {
+    ok('ci(ios): upload release dSYMs to Crashlytics from fastlane')
+  })
+
+  it('passes breaking marker', () => {
+    ok('api!: drop v1 endpoints')
+  })
+
+  it('passes description of exactly 72 chars behind a long prefix', () => {
+    const desc = 'x'.repeat(72)
+    ok('[WP-4993] android, ios: ' + desc)
+  })
+
+  it('fails description of 73 chars', () => {
+    const desc = 'x'.repeat(73)
+    bad('[WP-4993] android, ios: ' + desc)
+    bad('ios: ' + desc)
+  })
+
+  it('fails plain imperative subject without an area', () => {
+    bad('Update x')
+  })
+
+  it('fails uppercase area', () => {
+    bad('iOS: fix thing')
+  })
+
+  it('fails missing space after colon', () => {
+    bad('ios:fix thing')
+  })
+
+  it('passes git-generated Revert subject', () => {
+    ok('Revert "[WP-4993] ios: Gate coupon wallet on the full car park load"')
+  })
+
+  it('still fails a body', () => {
+    const r = lintCommitMessage('ios: fix thing\n\nbody text', opts)
+    expect(r.violations.some(v => v.group === 'body')).toBe(true)
+  })
+})
+
+describe('Revert subjects in every preset', () => {
+  for (const preset of [PRESET_HANDBOOK, PRESET_CONVENTIONAL, PRESET_SUBJECT_ONLY, PRESET_SCOPED] as const) {
+    it(`${preset}: Revert "..." subject has no subject violation`, () => {
+      const r = lintCommitMessage('Revert "Add a very long subject line that clearly exceeds fifty characters"', { preset })
+      expect(r.violations).toHaveLength(0)
+    })
+  }
 })

@@ -161,6 +161,7 @@ const fixtures: [string, unknown, boolean][] = [
   ["preset handbook", { rules: { "commit-message": ["error", { preset: "handbook" }] } }, true],
   ["preset conventional", { rules: { "commit-message": ["error", { preset: "conventional" }] } }, true],
   ["preset subject-only", { rules: { "commit-message": ["error", { preset: "subject-only" }] } }, true],
+  ["preset scoped", { rules: { "commit-message": ["error", { preset: "scoped" }] } }, true],
   ["comment-density empty options", { rules: { "comment-density": ["error", {}] } }, true],
   ["artifact-structure empty options", { rules: { "artifact-structure": ["error", {}] } }, true],
   ["comment-density warn", { rules: { "comment-density": "warn" } }, false],

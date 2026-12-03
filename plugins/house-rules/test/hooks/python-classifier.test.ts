@@ -417,3 +417,45 @@ describe("stripComments — mixed sample identity", () => {
     }
   });
 });
+
+describe("PEP 723 inline script metadata", () => {
+  const BLOCK = [
+    "# /// script",
+    '# requires-python = ">=3.11"',
+    "# dependencies = [",
+    '#   "requests<3",',
+    "#",
+    "# ]",
+    "# ///",
+  ];
+  const SRC = ["#!/usr/bin/env -S uv run --script", ...BLOCK, "", "import requests", "# prose to drop", "print(requests)", ""].join("\n");
+
+  it("every block line is exempt; prose after it is not", async () => {
+    const r = await comments(SRC);
+    if (!r.ok) throw new Error(r.reason);
+    const nonExempt = r.comments.filter((c) => !c.exempt).map((c) => c.text);
+    expect(nonExempt).toEqual(["# prose to drop"]);
+  });
+
+  it("stripComments over-budget keeps the block verbatim", async () => {
+    const r = await comments(SRC);
+    if (!r.ok) throw new Error(r.reason);
+    const { text } = stripComments(SRC, r.comments.filter((c) => !c.exempt));
+    expect(text).toContain(BLOCK.join("\n"));
+    expect(text).not.toContain("prose to drop");
+  });
+
+  it("unterminated block stays prose", async () => {
+    const src = ["# /// script", "# dependencies = []", "x = 1", ""].join("\n");
+    const r = await comments(src);
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.comments.filter((c) => !c.exempt).map((c) => c.text)).toEqual(["# /// script", "# dependencies = []"]);
+  });
+
+  it("indented look-alike is not metadata", async () => {
+    const src = ["def f():", "    # /// script", "    # ///", "    return 1", ""].join("\n");
+    const r = await comments(src);
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.comments.filter((c) => !c.exempt)).toHaveLength(2);
+  });
+});

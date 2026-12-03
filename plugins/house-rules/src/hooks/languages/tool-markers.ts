@@ -45,6 +45,19 @@ export const PYTHON_TOOL_MARKERS: readonly RegExp[] = [
  */
 export const PEP263_CODING_RE = /coding[:=]\s*[-\w.]+/;
 
+/** https://peps.python.org/pep-0723/#reference-implementation */
+const PEP723_BLOCK_RE = /^# \/\/\/ ([a-zA-Z0-9-]+)$\s(?:^#(?:| .*)$\s)+^# \/\/\/$/gm;
+
+function pep723Rows(text: string): Map<number, string> {
+  const rows = new Map<number, string>();
+  for (const m of text.matchAll(PEP723_BLOCK_RE)) {
+    const first = text.slice(0, m.index).split("\n").length - 1;
+    const count = m[0].split("\n").length;
+    for (let r = first; r < first + count; r++) rows.set(r, `pep723-${m[1]}`);
+  }
+  return rows;
+}
+
 const _pythonBase = withToolMarkers(PYTHON_TOOL_MARKERS);
 
 export const BASH_TOOL_MARKERS: readonly RegExp[] = [
@@ -150,8 +163,11 @@ export function withToolMarkers(
 
 export const classifyPythonComments: CommentClassifier = (raw, root, text) => {
   const classified = _pythonBase(raw, root, text);
+  const metadataRows = pep723Rows(text);
   return classified.map((c) => {
     if (c.directive) return c;
+    const metadata = metadataRows.get(c.startRow);
+    if (metadata !== undefined) return { ...c, directive: true, label: metadata };
     if (c.startRow > 1) return c;
     const inner = commentInnerText(c.text.split("\n")[0]);
     if (PEP263_CODING_RE.test(inner)) {

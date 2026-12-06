@@ -13,7 +13,7 @@
     "rules": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Map of rule id to rule setting. Rules you omit keep their defaults. Known rules: commit-message, comment-density, artifact-structure, type-escape-hatches, no-module-mocking, code-smells, effect, require-safety-comment-for-type-assertion, require-readable-spacing, silent-early-return-in-test, pr-body. The id stray-artifacts is a deprecated alias for artifact-structure.",
+      "description": "Map of rule id to rule setting. Rules you omit keep their defaults. Known rules: commit-message, comment-density, artifact-structure, type-escape-hatches, no-module-mocking, code-smells, effect, require-safety-comment-for-type-assertion, require-readable-spacing, silent-early-return-in-test, pr-body, branch-name. The id stray-artifacts is a deprecated alias for artifact-structure.",
       "properties": {
         "commit-message": {
           "description": "Checks commit messages against a style preset. On by default, even in a repo without .house-rules.json; set \"off\" to opt out. Severity can be \"error\" or \"off\": with \"error\", a commit that violates the preset is rejected. Every preset forbids a commit body, and this overrides any handbook or git-workflow guidance that asks for one. Use options to choose the preset; without one it is detected from .gitmessage, commitlint config, then commit history, falling back to handbook.",
@@ -566,6 +566,35 @@
                       "description": "Markers of the top-level PR comments that are allowed. A comment is allowed when its body starts with <!-- followed by a listed marker, for example <!-- moor-evidence -->. Use it for one bot comment per PR that is edited in place. The HOUSE_RULES_PR_COMMENT_MARKERS environment variable of the Claude process adds markers too, as a comma-separated list."
                     }
                   }
+                }
+              ]
+            }
+          ]
+        },
+        "branch-name": {
+          "description": "Branch names use dashes only, as the Oursky handbook says. On by default; set \"off\" to opt out. Severity can be \"error\" or \"off\". This rule has no options. With \"error\", a Bash command, behind any wrapper such as timeout, xargs or bash -c, is denied when the new branch name has a \"/\" and does not start with hotfix/. The commands are git checkout -b or -B, git switch -c or -C, git branch <name>, git branch -m or -M, git worktree add -b or -B, and gh pr create --head or -H (an owner: prefix is dropped; with no --head the current branch of the command directory is checked). Deleting or listing branches and a start point such as origin/main are allowed. The reason names the branch, gives the dash-only name to use, and says not to reuse the branch name Linear suggests.",
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": ["off", "error"],
+              "description": "Severity. The default is \"error\", which denies a new branch name with a slash. \"off\" opts out. No other severity is accepted for this rule."
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 2,
+              "items": false,
+              "prefixItems": [
+                {
+                  "type": "string",
+                  "enum": ["off", "error"],
+                  "description": "Severity. The default is \"error\", which denies a new branch name with a slash. \"off\" opts out. No other severity is accepted for this rule."
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Options for branch-name. This rule has no options; the object must be empty.",
+                  "properties": {}
                 }
               ]
             }

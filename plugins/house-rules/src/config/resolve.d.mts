@@ -62,6 +62,11 @@ export interface ResolvedConfig {
       options: { commentMarkers: readonly string[] }
       sources: { severity: Source }
     }
+    'branch-name': {
+      severity: Severity
+      options: Record<string, never>
+      sources: { severity: Source }
+    }
   }
 }
 

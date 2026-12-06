@@ -15,6 +15,7 @@ const RULE_ORDER = [
   'require-readable-spacing',
   'silent-early-return-in-test',
   'pr-body',
+  'branch-name',
 ] as const;
 const OPTION_KEYS: Record<(typeof RULE_ORDER)[number], string[]> = {
   'commit-message': ['preset'],
@@ -28,6 +29,7 @@ const OPTION_KEYS: Record<(typeof RULE_ORDER)[number], string[]> = {
   'require-readable-spacing': [],
   'silent-early-return-in-test': [],
   'pr-body': [],
+  'branch-name': [],
 };
 
 function schemaUrl(): string {

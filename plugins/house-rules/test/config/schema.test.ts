@@ -465,6 +465,7 @@ describe("exported constants", () => {
       "require-readable-spacing",
       "silent-early-return-in-test",
       "pr-body",
+      "branch-name",
     ]);
     expect(SEVERITIES).toEqual(["error"]);
     expect(RULE_SEVERITIES).toEqual({
@@ -479,6 +480,7 @@ describe("exported constants", () => {
       "require-readable-spacing": ["off", "warn"],
       "silent-early-return-in-test": ["off", "warn"],
       "pr-body": ["off", "error"],
+      "branch-name": ["off", "error"],
     });
     expect(PRESETS).toEqual(["handbook", "conventional", "subject-only", "scoped"]);
     expect(RULE_OPTION_KEYS).toEqual({
@@ -493,6 +495,7 @@ describe("exported constants", () => {
       "require-readable-spacing": [],
       "silent-early-return-in-test": [],
       "pr-body": ["commentMarkers"],
+      "branch-name": [],
     });
     expect(TIERS).toEqual(["product", "working", "ephemeral"]);
     expect(TYPE_KEYS).toEqual([

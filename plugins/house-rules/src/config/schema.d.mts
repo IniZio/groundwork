@@ -10,7 +10,8 @@ export type RuleId =
   | "require-safety-comment-for-type-assertion"
   | "require-readable-spacing"
   | "silent-early-return-in-test"
-  | "pr-body";
+  | "pr-body"
+  | "branch-name";
 export type RuleAlias = "stray-artifacts";
 export type Severity = "off" | "warn" | "error";
 export type Preset = "handbook" | "conventional" | "subject-only" | "scoped";
@@ -27,6 +28,7 @@ export const RULE_IDS: readonly [
   "require-readable-spacing",
   "silent-early-return-in-test",
   "pr-body",
+  "branch-name",
 ];
 export const RULE_ALIASES: { readonly "stray-artifacts": "artifact-structure" };
 export const SEVERITIES: readonly ["error"];
@@ -44,6 +46,7 @@ export const RULE_SEVERITIES: {
   readonly "require-readable-spacing": readonly ["off", "warn"];
   readonly "silent-early-return-in-test": readonly ["off", "warn"];
   readonly "pr-body": readonly ["off", "error"];
+  readonly "branch-name": readonly ["off", "error"];
 };
 export const PRESETS: readonly ["handbook", "conventional", "subject-only", "scoped"];
 export const RULE_OPTION_KEYS: {
@@ -58,6 +61,7 @@ export const RULE_OPTION_KEYS: {
   readonly "require-readable-spacing": readonly [];
   readonly "silent-early-return-in-test": readonly [];
   readonly "pr-body": readonly ["commentMarkers"];
+  readonly "branch-name": readonly [];
 };
 export type Tier = "product" | "working" | "ephemeral";
 export const TIERS: readonly ["product", "working", "ephemeral"];

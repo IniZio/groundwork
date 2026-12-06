@@ -13,6 +13,7 @@ export const RULE_IDS = Object.freeze([
   "require-readable-spacing",
   "silent-early-return-in-test",
   "pr-body",
+  "branch-name",
 ]);
 export const RULE_ALIASES = Object.freeze({ "stray-artifacts": "artifact-structure" });
 export const SEVERITIES = Object.freeze(["error"]);
@@ -30,6 +31,7 @@ export const RULE_SEVERITIES = Object.freeze({
   "require-readable-spacing": WARN_SEVERITIES,
   "silent-early-return-in-test": WARN_SEVERITIES,
   "pr-body": OPT_IN_SEVERITIES,
+  "branch-name": OPT_IN_SEVERITIES,
 });
 export const PRESETS = Object.freeze(["handbook", "conventional", "subject-only", "scoped"]);
 export const RULE_OPTION_KEYS = Object.freeze({
@@ -44,6 +46,7 @@ export const RULE_OPTION_KEYS = Object.freeze({
   "require-readable-spacing": Object.freeze([]),
   "silent-early-return-in-test": Object.freeze([]),
   "pr-body": Object.freeze(["commentMarkers"]),
+  "branch-name": Object.freeze([]),
 });
 export const TIERS = Object.freeze(["product", "working", "ephemeral"]);
 export const TYPE_KEYS = Object.freeze([

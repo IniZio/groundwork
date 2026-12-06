@@ -70,6 +70,8 @@ const DEFAULT_TEXT = (preset: string, why: string) =>
     '  change with: rules["silent-early-return-in-test"] (active: warn, source: default)',
     'pr-body                                   severity=error (default)',
     '  change with: rules["pr-body"] (active: error, source: default)',
+    'branch-name                               severity=error (default)',
+    '  change with: rules["branch-name"] (active: error, source: default)',
     '',
   ].join('\n');
 
@@ -106,6 +108,8 @@ function explicitText(file: string) {
     '  change with: rules["silent-early-return-in-test"] (active: warn, source: default)',
     'pr-body                                   severity=error (default)',
     '  change with: rules["pr-body"] (active: error, source: default)',
+    'branch-name                               severity=error (default)',
+    '  change with: rules["branch-name"] (active: error, source: default)',
     '',
   ].join('\n');
 }
@@ -210,6 +214,7 @@ describe('house-rules config', () => {
         'require-readable-spacing': { severity: 'off', options: {}, sources: { severity: 'default' } },
         'silent-early-return-in-test': { severity: 'warn', options: {}, sources: { severity: 'default' } },
         'pr-body': { severity: 'error', options: {}, sources: { severity: 'default' } },
+        'branch-name': { severity: 'error', options: {}, sources: { severity: 'default' } },
       },
     });
     expect(Object.keys(out)).toEqual(['schema', 'file', 'rules']);
@@ -225,6 +230,7 @@ describe('house-rules config', () => {
       'require-readable-spacing',
       'silent-early-return-in-test',
       'pr-body',
+      'branch-name',
     ]);
     expect(r.stdout).toBe(JSON.stringify(out, null, 2) + '\n');
   });

@@ -108,6 +108,11 @@ const ALL_DEFAULTS = {
       options: { commentMarkers: [] },
       sources: { severity: 'default' },
     },
+    'branch-name': {
+      severity: 'error',
+      options: {},
+      sources: { severity: 'default' },
+    },
   },
 } as const;
 
@@ -564,6 +569,7 @@ describe('AC2 legacy artifact-structure configs', () => {
         'require-readable-spacing': ALL_DEFAULTS.rules['require-readable-spacing'],
         'silent-early-return-in-test': ALL_DEFAULTS.rules['silent-early-return-in-test'],
         'pr-body': ALL_DEFAULTS.rules['pr-body'],
+        'branch-name': ALL_DEFAULTS.rules['branch-name'],
       },
     } as const;
     const { 'artifact-structure': moved, ...rest } = resolved.rules;

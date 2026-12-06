@@ -60,6 +60,7 @@ export function resolveConfigText(repoRoot, text) {
   const readableSpacing = severityOf('require-readable-spacing', 'off')
   const silentEarlyReturn = severityOf('silent-early-return-in-test', 'warn')
   const prBody = severityOf('pr-body', 'error')
+  const branchName = severityOf('branch-name', 'error')
 
   const explicitPreset = rules['commit-message']?.options?.preset
   const preset =
@@ -124,6 +125,11 @@ export function resolveConfigText(repoRoot, text) {
         severity: prBody.value,
         options: { commentMarkers: [...(rules['pr-body']?.options?.commentMarkers ?? [])] },
         sources: { severity: prBody.source },
+      },
+      'branch-name': {
+        severity: branchName.value,
+        options: {},
+        sources: { severity: branchName.source },
       },
     },
   }

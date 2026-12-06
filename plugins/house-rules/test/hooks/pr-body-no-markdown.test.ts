@@ -40,7 +40,7 @@ describe("pr-body without Bun.markdown", () => {
     const errs: string[] = [];
     const outs: string[] = [];
     const file = join(repo, "plain.md");
-    writeFileSync(file, "## Why\n\nA.\n\n## Scope\n\nB.\n");
+    writeFileSync(file, "## Why\n\nA.\n\n## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n");
     expect(runProse(file, true, NO_MARKDOWN, { out: (s) => outs.push(s), err: (s) => errs.push(s) })).toBe(2);
     expect(errs.join("")).toBe(NOTICE + "\n");
     expect(outs).toEqual([]);

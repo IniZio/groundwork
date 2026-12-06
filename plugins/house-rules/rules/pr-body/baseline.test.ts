@@ -6,7 +6,7 @@ import { checkProse } from './prose.js'
 const FIXTURES = resolve(import.meta.dir, '../../test/fixtures/pr-body')
 const baseline = (md: string, pr = true) =>
   checkProse(md, { pr }).filter((f) => f.reason.includes('baseline'))
-const body = (verification: string) => `## Why\n\nA.\n\n## Scope\n\nB.\n\n## Verification\n\n${verification}`
+const body = (verification: string) => `## Why\n\nA.\n\n## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n\n## Tradeoffs\n\n${verification}`
 
 describe('baseline check findings in a PR body', () => {
   test('the moor 956 body flags both baseline commands reported as passing', () => {
@@ -14,7 +14,7 @@ describe('baseline check findings in a PR body', () => {
     expect(found.map((f) => f.quote).some((q) => q.includes('`make lint`: pass.'))).toBe(true)
     expect(found.map((f) => f.quote).some((q) => q.includes('`cargo test -p moor exec` (67)') && q.endsWith('pass.'))).toBe(true)
     expect(found).toHaveLength(2)
-    expect(found[0]?.reason).toContain('CI already shows baseline checks')
+    expect(found[0]?.reason).toContain('CI already shows baseline checks; name only runs CI does not show')
   })
 
   test('the re-headed 421 body keeps its commands in a fence and passes', () => {

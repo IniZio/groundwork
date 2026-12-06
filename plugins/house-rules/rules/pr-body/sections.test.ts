@@ -3,9 +3,9 @@ import { checkProse } from './prose.js'
 import { cases } from './cases.js'
 
 const reasons = (md: string, pr = true) => checkProse(md, { pr }).map((f) => f.reason)
-const body = (why: string, changed?: string) =>
-  `## Why\n\n${why}\n\n${changed === undefined ? '' : `## What changed\n\n${changed}\n\n`}## Scope\n\nOne file.`
-const bullets = (n: number) => Array.from({ length: n }, (_, i) => `- Item ${i}.`).join('\n')
+const LINK = '[a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts)'
+const body = (why: string, changed = `- Edits ${LINK}.`) => `## Why\n\n${why}\n\n## What changed\n\n${changed}`
+const bullets = (n: number) => Array.from({ length: n }, (_, i) => `- Item ${i} ${LINK}.`).join('\n')
 
 describe('## Why holds 1-3 sentences', () => {
   test('3 sentences pass and 4 report the count in the existing format', () => {
@@ -20,11 +20,11 @@ describe('## Why holds 1-3 sentences', () => {
   })
 
   test('a repeated heading cannot split the count', () => {
-    expect(reasons('## Why\n\nOne. Two.\n\n## Scope\n\nA.\n\n## Why\n\nThree. Four.')).toEqual(['section has 4 sentences; the limit is 1-3'])
+    expect(reasons(`## Why\n\nOne. Two.\n\n## What changed\n\n- A ${LINK}.\n\n## Why\n\nThree. Four.`)).toEqual(['section has 4 sentences; the limit is 1-3'])
   })
 
   test('a sub-heading stays inside the section', () => {
-    expect(reasons('## Why\n\nOne. Two.\n\n### More\n\nThree. Four.\n\n## Scope\n\nA.')).toEqual(['section has 4 sentences; the limit is 1-3'])
+    expect(reasons(`## Why\n\nOne. Two.\n\n### More\n\nThree. Four.\n\n## What changed\n\n- A ${LINK}.`)).toEqual(['section has 4 sentences; the limit is 1-3'])
   })
 
   test('fenced code never counts, so a log can sit beside 3 sentences', () => {
@@ -34,12 +34,12 @@ describe('## Why holds 1-3 sentences', () => {
   })
 
   test('an empty section reports 0', () => {
-    expect(reasons('## Why\n\n## Scope\n\nA.')).toEqual(['section has 0 sentences; the limit is 1-3'])
+    expect(reasons(`## Why\n\n## What changed\n\n- A ${LINK}.`)).toEqual(['section has 0 sentences; the limit is 1-3'])
   })
 
   test('applies only with pr: true, and other sections are not counted', () => {
     expect(reasons(body('One. Two. Three. Four.'), false)).toEqual([])
-    expect(reasons('## Why\n\nOne.\n\n## Scope\n\nA. B. C. D. E.')).toEqual([])
+    expect(reasons(`## Why\n\nOne.\n\n## What changed\n\n- A ${LINK}.\n\n## Tradeoffs\n\nA. B. C. D. E.`)).toEqual([])
   })
 })
 
@@ -50,15 +50,15 @@ describe('## What changed holds 1-3 bullets', () => {
   })
 
   test('a loose list counts the same as a tight one', () => {
-    expect(reasons(body('One.', '- A.\n\n- B.\n\n- C.\n\n- D.'))).toEqual(['section has 4 bullets; the limit is 1-3'])
+    expect(reasons(body('One.', `- A ${LINK}.\n\n- B ${LINK}.\n\n- C ${LINK}.\n\n- D ${LINK}.`))).toEqual(['section has 4 bullets; the limit is 1-3'])
   })
 
   test('a numbered list counts as bullets', () => {
-    expect(reasons(body('One.', '1. A.\n2. B.\n3. C.\n4. D.'))).toEqual(['section has 4 bullets; the limit is 1-3'])
+    expect(reasons(body('One.', `1. A ${LINK}.\n2. B ${LINK}.\n3. C ${LINK}.\n4. D ${LINK}.`))).toEqual(['section has 4 bullets; the limit is 1-3'])
   })
 
   test('a nested bullet counts as its own bullet', () => {
-    expect(reasons(body('One.', '- A.\n  - B.\n  - C.\n- D.'))).toEqual(['section has 4 bullets; the limit is 1-3'])
+    expect(reasons(body('One.', `- A ${LINK}.\n  - B.\n  - C.\n- D ${LINK}.`))).toEqual(['section has 4 bullets; the limit is 1-3'])
   })
 
   test('a paragraph beside bullets does not count, so a diff link fits', () => {
@@ -69,8 +69,8 @@ describe('## What changed holds 1-3 bullets', () => {
     expect(reasons(body('One.', 'A paragraph instead of bullets.'))).toEqual(['section has 0 bullets; the limit is 1-3'])
   })
 
-  test('the section stays optional', () => {
-    expect(reasons(body('One.'))).toEqual([])
+  test('the section is required', () => {
+    expect(reasons('## Why\n\nOne.')).toEqual(['PR body has no "## What changed" heading'])
   })
 })
 

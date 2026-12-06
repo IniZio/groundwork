@@ -29,8 +29,8 @@ describe("pr-body guard: top-level PR comments", () => {
     const r = decide(enabled, `gh pr comment 940 --body "${proof}"`);
     expect(r.decision).toBe("deny");
     expect(r.reason).toContain("proof and updates belong in the PR body");
-    expect(r.reason).toContain("## Verification");
-    expect(r.reason).toContain("## Scope");
+    expect(r.reason).not.toContain("## Verification");
+    expect(r.reason).not.toContain("## Scope");
     expect(r.reason).toContain("gh pr edit <n> --body-file <file>");
   });
 

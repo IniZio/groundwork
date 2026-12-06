@@ -57,12 +57,12 @@ function denyReason(findings: ReturnType<typeof checkProse>): string {
   return [
     "house-rules: this PR body breaks the pr-body prose rules:",
     ...formatFindings(findings),
-    "Fix: split each long sentence into short ones with one fact each, replace `;` and mid-sentence `:` with a full stop, link files with a commit-sha URL, keep Why to 1-3 sentences and What changed to 1-3 bullets, keep the body within 200 words by moving proof into a <details> block, and use only the headings Why, What changed, Scope, Tradeoffs, Blast Radius, Verification, Review tier (Why and Scope are required).",
+    "Fix: split each long sentence into short ones with one fact each, replace `;` and mid-sentence `:` with a full stop, link files with a commit-sha URL, keep Why to 1-3 sentences and What changed to 1-3 bullets, keep the body within 200 words by moving proof into a <details> block, and link a commit-sha file URL in every What changed bullet (a fenced pseudo-code block and a diff link may follow it), and use only the headings Why, What changed, Tradeoffs, Blast Radius, Review tier (Why and What changed are required).",
   ].join("\n");
 }
 
 const COMMENT_REASON =
-  "house-rules: a top-level PR comment is denied because proof and updates belong in the PR body. Edit `## Verification` or `## Scope` with `gh pr edit <n> --body-file <file>`.";
+  "house-rules: a top-level PR comment is denied because proof and updates belong in the PR body. Edit the PR body with `gh pr edit <n> --body-file <file>`.";
 
 const FILE_HINT =
   " If this comment's body comes from stdin or from a file the same command writes, the hook cannot read it. Write the body to a file in an earlier call, then pass it with `-F body=@<file>` or `--body-file <file>`.";

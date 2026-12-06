@@ -27,7 +27,7 @@ describe("pr-body guard", () => {
     const r = decide(enabled, "gh pr create --title t --body-file moor-956-dense.md");
     expect(r.decision).toBe("deny");
     expect(r.reason).toContain("sentence has 69 words");
-    expect(r.reason).toContain('- "## Scope" — PR body has no "## Scope" heading');
+    expect(r.reason).toContain('- "## What changed" — PR body has no "## What changed" heading');
     expect(r.reason).toContain("split each long sentence");
   });
 
@@ -62,7 +62,7 @@ describe("pr-body guard", () => {
   }
 
   test("a passing inline body is allowed", () => {
-    const body = "## Why\n\nOne fact.\n\n## Scope\n\nAnother fact.";
+    const body = "## Why\n\nOne fact.\n\n## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).";
     expect(decide(enabled, `gh pr create --body "${body}"`).decision).toBe("allow");
   });
 

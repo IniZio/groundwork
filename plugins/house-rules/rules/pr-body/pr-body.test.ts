@@ -5,6 +5,9 @@ const reasons = (md: string, pr = false) => checkProse(md, { pr }).map((f) => f.
 const hasReason = (md: string, part: string, pr = false) => reasons(md, pr).some((r) => r.includes(part))
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ')
 
+const CHANGED = '## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).'
+const OK = `## Why\n\nA.\n\n${CHANGED}`
+
 describe('checkProse', () => {
   test('a sentence of 25 words passes and one of 26 reports its count', () => {
     expect(reasons(`${words(25)}.`)).toEqual([])
@@ -61,15 +64,26 @@ describe('checkProse', () => {
     expect(hasReason('See https://github.com/o/r/blob/main/a.rs now.', 'not a commit sha')).toBe(true)
   })
 
-  test('PR bodies need Why and Scope and may use only the allowed headings', () => {
-    expect(reasons('## Why\n\nA.\n\n## Scope\n\nB.', true)).toEqual([])
-    expect(hasReason('## Why\n\nA.', 'no "## Scope"', true)).toBe(true)
-    expect(hasReason('## Scope\n\nA.', 'no "## Why"', true)).toBe(true)
-    expect(hasReason('## Why\n\nA.\n\n## Scope\n\nB.\n\n## Notes\n\nC.', 'not allowed', true)).toBe(true)
+  test('PR bodies need Why and What changed and may use only the allowed headings', () => {
+    expect(reasons(OK, true)).toEqual([])
+    expect(hasReason('## Why\n\nA.', 'no "## What changed"', true)).toBe(true)
+    expect(hasReason(CHANGED, 'no "## Why"', true)).toBe(true)
+    expect(hasReason(`${OK}\n\n## Notes\n\nC.`, 'not allowed', true)).toBe(true)
+    expect(hasReason(`${OK}\n\n## Scope\n\nC.`, 'not allowed', true)).toBe(true)
+    expect(hasReason(`${OK}\n\n## Verification\n\nC.`, 'not allowed', true)).toBe(true)
+    expect(reasons(`${OK}\n\n## Tradeoffs\n\nC.\n\n## Blast Radius\n\nD.\n\n## Review tier\n\nE.`, true)).toEqual([])
     expect(reasons('## Notes\n\nA.', false)).toEqual([])
   })
 
+  test('each top-level What changed bullet needs a commit-pinned file link', () => {
+    const link = '[a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts)'
+    expect(hasReason('## Why\n\nA.\n\n## What changed\n\n- Edits the client.', 'no commit-pinned file link', true)).toBe(true)
+    expect(hasReason(`## Why\n\nA.\n\n## What changed\n\n- One ${link}.\n- Two.`, 'no commit-pinned file link', true)).toBe(true)
+    expect(hasReason('## Why\n\nA.\n\n## What changed\n\n- Edits [a](https://github.com/o/r/pull/1/files).', 'no commit-pinned file link', true)).toBe(true)
+    expect(reasons(`## Why\n\nA.\n\n## What changed\n\n- One ${link}.\n  - nested, no link.\n  \`\`\`ts\n  - fenced: not a bullet\n  \`\`\`\n- Two ${link} ([diff](https://github.com/o/r/pull/1/files)).`, true)).toEqual([])
+  })
+
   test('headings never count as prose sentences', () => {
-    expect(reasons(`## Why\n\nA.\n\n## Scope\n\nB.\n\n### ${words(40)}`, true)).toEqual([])
+    expect(reasons(`${OK}\n\n### ${words(40)}`, true)).toEqual([])
   })
 })

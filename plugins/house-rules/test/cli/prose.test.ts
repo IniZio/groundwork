@@ -16,7 +16,7 @@ describe("house-rules prose", () => {
     expect(r.out).toMatch(/sentence has 69 words; the limit is 25/);
     expect(r.out).toContain("a semicolon joins clauses");
     expect(r.out).toContain("a colon joins clauses mid-sentence");
-    expect(r.out).toContain('- "## Scope" — PR body has no "## Scope" heading');
+    expect(r.out).toContain('- "## What changed" — PR body has no "## What changed" heading');
     expect(r.out).toContain('- "## Checks" — heading is not allowed');
     expect(r.out).not.toContain("PASS");
   });

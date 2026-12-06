@@ -12,8 +12,8 @@ export type MarkdownHost = { Bun?: { markdown?: { render?: (s: string, cb: Rende
 export function markdownAvailable(host: MarkdownHost = globalThis): boolean {
   return host.Bun?.markdown?.render !== undefined;
 }
-export const PR_HEADINGS = ["Why", "What changed", "Scope", "Tradeoffs", "Blast Radius", "Verification", "Review tier"];
-const REQUIRED_HEADINGS = ["Why", "Scope"];
+export const PR_HEADINGS = ["Why", "What changed", "Tradeoffs", "Blast Radius", "Review tier"];
+const REQUIRED_HEADINGS = ["Why", "What changed"];
 const MAX_SECTION_ITEMS = 3;
 
 const CODE_OPEN = "\u0001";
@@ -28,6 +28,7 @@ const PATH_LINE = new RegExp(`(?<![\\w/.-])[\\w./-]*[\\w-]\\.(?:${SOURCE_EXT})(?
 const CODE_PATH = new RegExp(`^(?:[\\w.@~-]+(?:/[\\w.@~-]+)+/|(?:[\\w.@~-]+/)*[\\w-][\\w.-]*\\.(?:${SOURCE_EXT}))$`, "i");
 const GITHUB_BLOB = /https?:\/\/github\.com\/[^/\s)]+\/[^/\s)]+\/blob\/([^/\s?#)]+)/g;
 const SHA = /^[0-9a-f]{7,40}$/i;
+const SHA_BLOB_LINK = /\[[^\]]*\]\(\s*<?https?:\/\/github\.com\/[^/\s)]+\/[^/\s)]+\/blob\/[0-9a-f]{7,40}\/[^)\s]*/i;
 const BASELINE_COMMAND = /\b(?:make (?:lint|test|check|ci)|cargo (?:test|clippy|fmt|check|nextest)|bun test|bun run typecheck|tsc|(?:npm|pnpm|yarn) (?:run )?(?:test|lint)|go (?:test|vet)|pytest|ruff|eslint)\b/;
 const PASS_WORD = /\b(?:pass|passes|passed|green|clean|ok)\b|\u2705/i;
 
@@ -109,7 +110,7 @@ function sentenceFindings(sentence: string, pr: boolean): Finding[] {
   if (pr) {
     const plain = restore(sentence);
     if (BASELINE_COMMAND.test(plain) && PASS_WORD.test(plain)) {
-      out.push({ quote, reason: "reports a baseline check as passing; CI already shows baseline checks, so Verification names only runs CI does not show" });
+      out.push({ quote, reason: "reports a baseline check as passing; CI already shows baseline checks; name only runs CI does not show" });
     }
   }
 
@@ -170,6 +171,39 @@ function sectionFindings(units: Unit[]): Finding[] {
   return out;
 }
 
+/** Each top-level bullet under `## What changed` needs a commit-pinned file link. Nested bullets and fenced code belong to their top-level bullet. Read from the raw text because the parser flattens nesting. */
+function bulletLinkFindings(markdown: string): Finding[] {
+  const out: Finding[] = [];
+  let inFence = false;
+  let inSection = false;
+  let bullet: { first: string; linked: boolean } | null = null;
+  const close = () => {
+    if (bullet && !bullet.linked) out.push({ quote: bullet.first, reason: "What changed bullet has no commit-pinned file link; add [`file`](https://github.com/<owner>/<repo>/blob/<sha>/<file>)" });
+    bullet = null;
+  };
+  for (const line of markdown.split(/\r?\n/)) {
+    if (/^\s*(?:```|~~~)/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const heading = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (heading && (heading[1]?.length ?? 9) <= 2) {
+      close();
+      inSection = (heading[2] ?? "").toLowerCase() === "what changed";
+      continue;
+    }
+    if (!inSection) continue;
+    if (/^(?:[-*+]|\d+[.)])\s/.test(line)) {
+      close();
+      bullet = { first: line.replace(/^(?:[-*+]|\d+[.)])\s+/, "").trim().slice(0, 60), linked: false };
+    }
+    if (bullet && SHA_BLOB_LINK.test(line)) bullet.linked = true;
+  }
+  close();
+  return out;
+}
+
 /** Counts what a reader sees on the open page, so fenced code, images, link URLs and `<details>` content are free. A code span counts as one word. */
 function wordCapFindings(units: Unit[]): Finding[] {
   const words = units.reduce((sum, u) => (u.inDetails ? sum : sum + wordCount(u.text)), 0);
@@ -191,7 +225,7 @@ export function checkProse(markdown: string, opts: ProseOptions): Finding[] {
     for (const sentence of sentences(unit.text)) findings.push(...sentenceFindings(sentence, opts.pr));
   }
   findings.push(...blobFindings(parsed.units.filter((u) => u.kind === "prose").map((u) => restore(u.text)), parsed.hrefs));
-  if (opts.pr) findings.push(...headingFindings(parsed.units), ...sectionFindings(parsed.units), ...wordCapFindings(parsed.units));
+  if (opts.pr) findings.push(...headingFindings(parsed.units), ...sectionFindings(parsed.units), ...bulletLinkFindings(markdown), ...wordCapFindings(parsed.units));
 
   const seen = new Set<string>();
   return findings.filter((f) => {

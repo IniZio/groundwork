@@ -40,7 +40,7 @@ describe('## Why holds 1-3 sentences', () => {
 
   test('applies only with pr: true, and other sections are not counted', () => {
     expect(reasons(body('One. Two. Three. Four.'), false)).toEqual([])
-    expect(reasons(`## Why\n\nOne.\n\n## What changed\n\n- A ${LINK}.\n\n${VERIFIED}\n\n## Tradeoffs\n\nA. B. C. D. E.`)).toEqual([])
+    expect(reasons(`## Why\n\nOne.\n\n## What changed\n\n- A ${LINK}.\n\n${VERIFIED}\n\n## Blast Radius\n\nA. B. C. D. E.`)).toEqual([])
   })
 })
 

@@ -71,12 +71,12 @@ describe('## Verification needs evidence in each top-level bullet', () => {
   })
 
   test('evidence in another section does not satisfy Verification', () => {
-    const md = `## Why\n\nA.\n\n## What changed\n\n- Edits [a](${BLOB}/a.ts).\n\n  ![shot](https://example.com/a.png)\n\n## Verification\n\n- Ran it.\n\n## Tradeoffs\n\n- ![shot](https://example.com/a.png)\n`
+    const md = `## Why\n\nA.\n\n## What changed\n\n- Edits [a](${BLOB}/a.ts).\n\n  ![shot](https://example.com/a.png)\n\n## Verification\n\n- Ran it.\n\n## Blast Radius\n\n- ![shot](https://example.com/a.png)\n`
     expect(check(md)).toEqual([bare('Ran it.')])
   })
 
   test('evidence after the next level-2 heading is not the bullet\'s', () => {
-    expect(check(`${HEAD}## Verification\n\n- Ran it.\n\n## Tradeoffs\n\n\`\`\`\nok\n\`\`\`\n`)).toEqual([bare('Ran it.')])
+    expect(check(`${HEAD}## Verification\n\n- Ran it.\n\n## Blast Radius\n\n\`\`\`\nok\n\`\`\`\n`)).toEqual([bare('Ran it.')])
   })
 
   test('a section with no bullet fails', () => {
@@ -94,8 +94,8 @@ describe('## Verification needs evidence in each top-level bullet', () => {
 
   test('a Review tier heading is not allowed, a Verification heading is', () => {
     const md = `${body('- ![a](https://example.com/a.png)')}\n## Review tier\n\nE.`
-    expect(check(md)).toEqual([{ quote: '## Review tier', reason: 'heading is not allowed; use one of Why, What changed, Verification, Tradeoffs, Blast Radius' }])
-    expect(check(`${body('- ![a](https://example.com/a.png)')}\n## Tradeoffs\n\nC.\n\n## Blast Radius\n\nD.`)).toEqual([])
+    expect(check(md)).toEqual([{ quote: '## Review tier', reason: 'heading is not allowed; use one of Why, What changed, Verification, Blast Radius' }])
+    expect(check(`${body('- ![a](https://example.com/a.png)')}\n## Blast Radius\n\nD.`)).toEqual([])
   })
 
   test('nothing about Verification fires without pr: true', () => {

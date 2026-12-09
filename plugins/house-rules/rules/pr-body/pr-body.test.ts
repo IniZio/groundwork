@@ -73,7 +73,8 @@ describe('checkProse', () => {
     expect(hasReason(`${OK}\n\n## Notes\n\nC.`, 'not allowed', true)).toBe(true)
     expect(hasReason(`${OK}\n\n## Scope\n\nC.`, 'not allowed', true)).toBe(true)
     expect(hasReason(`${OK}\n\n## Review tier\n\nC.`, 'not allowed', true)).toBe(true)
-    expect(reasons(`${OK}\n\n## Tradeoffs\n\nC.\n\n## Blast Radius\n\nD.`, true)).toEqual([])
+    expect(hasReason(`${OK}\n\n## Tradeoffs\n\nC.`, 'not allowed', true)).toBe(true)
+    expect(reasons(`${OK}\n\n## Blast Radius\n\nD.`, true)).toEqual([])
     expect(reasons('## Notes\n\nA.', false)).toEqual([])
   })
 

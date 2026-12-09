@@ -2,7 +2,7 @@
 
 # pr-body
 
-Keeps PR bodies and doc pages readable. On by default; opt out with {"rules":{"pr-body":"off"}} in .house-rules.json. The only option is commentMarkers. Flags a sentence over 25 words, a semicolon or mid-sentence colon that joins clauses, a bare path:line or backticked path outside a link label, a github.com /blob/ link whose ref is not a commit sha, and, in a PR body, a sentence that reports a baseline command (make lint, cargo test, bun test, tsc and similar) as passing, because CI already shows it. A PR body must also have the Why, What changed and Verification headings and may use only the headings Why, What changed, Verification, Tradeoffs, Blast Radius. Why holds 1-3 sentences and What changed holds 1-3 bullets, counting each list item once whether nested or not. Every top-level What changed bullet needs a markdown link to a github.com /blob/<commit-sha>/ file; nested bullets and fenced code under it need none. Every top-level Verification bullet needs evidence, which is an image, a non-empty fenced block, an img or video tag, or a link or URL that is not a github.com /blob/ or /tree/ source link (a /blob/ link with ?raw=true is an image), anywhere under it including inside a details block, or it must start with Not run followed by the reason. A PR body holds at most 200 words of rendered prose, where fenced code, images, link URLs and <details> blocks do not count. A failing `gh pr create|edit` or `gh api` PATCH or POST to repos/<o>/<r>/pulls[/<n>] is denied, and so is a top-level PR comment (`gh pr comment`, or a `gh api` POST to repos/<o>/<r>/issues/<n>/comments), because proof and updates belong in the PR body. A comment whose body starts with <!-- marker is allowed for a marker listed in the commentMarkers option or in the comma-separated HOUSE_RULES_PR_COMMENT_MARKERS env of the Claude process. Each is seen through a wrapper such as timeout, xargs or bash -c. If this bun has no Bun.markdown the prose check is skipped with a notice; a doc write under doc/, docs/ or README.md gets an advisory.
+Keeps PR bodies and doc pages readable. On by default; opt out with {"rules":{"pr-body":"off"}} in .house-rules.json. The only option is commentMarkers. Flags a sentence over 25 words, a semicolon or mid-sentence colon that joins clauses, a bare path:line or backticked path outside a link label, a github.com /blob/ link whose ref is not a commit sha, and, in a PR body, a sentence that reports a baseline command (make lint, cargo test, bun test, tsc and similar) as passing, because CI already shows it. A PR body must also have the Why, What changed and Verification headings and may use only the headings Why, What changed, Verification and Blast Radius. Why holds 1-3 sentences and What changed holds 1-3 bullets, counting each list item once whether nested or not. Every top-level What changed bullet needs a markdown link to a github.com /blob/<commit-sha>/ file; nested bullets and fenced code under it need none. Every top-level Verification bullet needs evidence, which is an image, a non-empty fenced block, an img or video tag, or a link or URL that is not a github.com /blob/ or /tree/ source link (a /blob/ link with ?raw=true is an image), anywhere under it including inside a details block, or it must start with Not run followed by the reason. A PR body holds at most 200 words of rendered prose, where fenced code, images, link URLs and <details> blocks do not count. A failing `gh pr create|edit` or `gh api` PATCH or POST to repos/<o>/<r>/pulls[/<n>] is denied, and so is a top-level PR comment (`gh pr comment`, or a `gh api` POST to repos/<o>/<r>/issues/<n>/comments), because proof and updates belong in the PR body. A comment whose body starts with <!-- marker is allowed for a marker listed in the commentMarkers option or in the comma-separated HOUSE_RULES_PR_COMMENT_MARKERS env of the Claude process. Each is seen through a wrapper such as timeout, xargs or bash -c. If this bun has no Bun.markdown the prose check is skipped with a notice; a doc write under doc/, docs/ or README.md gets an advisory.
 
 > Not in policy.
 
@@ -157,7 +157,7 @@ One file.
 ```
 
 **Expected findings:**
-- heading is not allowed; use one of Why, What changed, Verification, Tradeoffs, Blast Radius
+- heading is not allowed; use one of Why, What changed, Verification, Blast Radius
 
 ### a Review tier heading
 
@@ -180,7 +180,7 @@ Proven by one real run.
 ```
 
 **Expected findings:**
-- heading is not allowed; use one of Why, What changed, Verification, Tradeoffs, Blast Radius
+- heading is not allowed; use one of Why, What changed, Verification, Blast Radius
 
 ### a Verification bullet that only claims a result
 
@@ -363,10 +363,10 @@ One fact.
 
 - ![the run](https://example.com/run.png)
 
-## Tradeoffs
+## Blast Radius
 
 Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all.
 ```
 
 **Expected findings:**
-- body has 219 words; the limit is 200
+- body has 220 words; the limit is 200

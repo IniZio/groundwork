@@ -46,12 +46,12 @@ export const cases: RuleCases = {
     {
       why: 'a Scope heading',
       code: '## Why\n\nOne fact.\n\n' + REST + '\n\n## Scope\n\nOne file.',
-      findings: [{ ruleId: 'pr-body', message: 'heading is not allowed; use one of Why, What changed, Verification, Tradeoffs, Blast Radius' }],
+      findings: [{ ruleId: 'pr-body', message: 'heading is not allowed; use one of Why, What changed, Verification, Blast Radius' }],
     },
     {
       why: 'a Review tier heading',
       code: '## Why\n\nOne fact.\n\n' + REST + '\n\n## Review tier\n\nProven by one real run.',
-      findings: [{ ruleId: 'pr-body', message: 'heading is not allowed; use one of Why, What changed, Verification, Tradeoffs, Blast Radius' }],
+      findings: [{ ruleId: 'pr-body', message: 'heading is not allowed; use one of Why, What changed, Verification, Blast Radius' }],
     },
     {
       why: 'a Verification bullet that only claims a result',
@@ -100,8 +100,8 @@ export const cases: RuleCases = {
     },
     {
       why: 'a PR body over 200 words',
-      code: `## Why\n\nOne fact.\n\n## What changed\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).\n\n## Verification\n\n- ![the run](https://example.com/run.png)\n\n## Tradeoffs\n\n${'Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. '.repeat(10).trim()}`,
-      findings: [{ ruleId: 'pr-body', message: 'body has 219 words; the limit is 200' }],
+      code: `## Why\n\nOne fact.\n\n## What changed\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).\n\n## Verification\n\n- ![the run](https://example.com/run.png)\n\n## Blast Radius\n\n${'Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. '.repeat(10).trim()}`,
+      findings: [{ ruleId: 'pr-body', message: 'body has 220 words; the limit is 200' }],
     },
   ],
 };

@@ -12,7 +12,7 @@ export type MarkdownHost = { Bun?: { markdown?: { render?: (s: string, cb: Rende
 export function markdownAvailable(host: MarkdownHost = globalThis): boolean {
   return host.Bun?.markdown?.render !== undefined;
 }
-export const PR_HEADINGS = ["Why", "What changed", "Verification", "Tradeoffs", "Blast Radius"];
+export const PR_HEADINGS = ["Why", "What changed", "Verification", "Blast Radius"];
 const REQUIRED_HEADINGS = ["Why", "What changed", "Verification"];
 const MAX_SECTION_ITEMS = 3;
 

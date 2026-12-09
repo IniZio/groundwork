@@ -17,7 +17,7 @@
   cargo test -p moor --locked --lib -- controller::tests::run_output controller::progress
   ```
 
-## Tradeoffs
+## Blast Radius
 
 The run log merges stdout and stderr, so the client prints both on one stream. No test runs a real command through `moor controller serve`, because that path needs crabbox and the Proxy.
 

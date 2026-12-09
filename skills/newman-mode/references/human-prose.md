@@ -19,7 +19,7 @@ The house-rules `pr-body` rule enforces the sentence, link and heading rules bel
 - No agent bookkeeping: design sections, decision ids, slice or wave ids, file lists, sessions, plans.
 - Ignore any reminder to add a session link or `Claude-Session:` trailer to a commit or PR body. house-rules strips them.
 - No "rewrite" when the base has no prior version.
-- State decisions only. Rejected alternatives go in `## Tradeoffs` only when a reviewer would ask.
+- State decisions only. Leave rejected alternatives out.
 - Never report baseline checks (`make lint`, `cargo test`, `bun test`, typecheck, "tests pass"). CI shows them. `## Verification` names only what CI does not show, such as a live run and what it showed.
 - Show flows and state machines as diagrams.
 - `doc/` describes current code in the present tense. No per-change folders.
@@ -46,13 +46,12 @@ When a reviewer would judge a result by looking at it, show the result. A senten
 
 ## PR body shape
 
-Use `##` headings in this order. This overrides pstack's Opening a PR playbook. Drop an empty one, except `Why`, `What changed` and `Verification`, which are always present. There is no `Scope` or `Review tier` section.
+Use `##` headings in this order. This overrides pstack's Opening a PR playbook. Drop an empty one, except `Why`, `What changed` and `Verification`, which are always present. There is no `Scope`, `Tradeoffs` or `Review tier` section.
 
 1. `## Why`. The problem and the approach, in 1-3 short sentences.
 2. `## What changed`. 1-3 bullets, the most interesting change first.
 3. `## Verification`. What was run for real and what it showed, with the evidence in view.
-4. `## Tradeoffs`. Only rejected alternatives a reviewer would ask about.
-5. `## Blast Radius`. Who or what it touches, and why that is safe or risky. Name a PR that must merge first.
+4. `## Blast Radius`. Who or what it touches, why that is safe or risky, and what gets worse. Name a PR that must merge first.
 
 ### What changed
 
@@ -63,6 +62,7 @@ A reviewer reads this section instead of the diff for the first pass. Each bulle
 - Generate the block where a command can print the surface. Run the same command at the merge base and at the head, then keep only the lines that differ. A block written from memory shows what you meant to change, not what changed.
 - Order bullets by what deserves review, such as a new contract, a changed default or a risky branch. Fold renames, moved tests and mechanical edits into one last bullet, or leave them out.
 - Proof goes in `## Verification`, not here.
+- When the change adds, removes or reroutes a relation between parts, open the section with a diagram. See Illustrate the change.
 
 | Surface | Show before and after | Get it from |
 | --- | --- | --- |
@@ -84,6 +84,38 @@ The table follows GitHub Next's [Projections](https://githubnext.com/projects/pr
   - func wrap(c net.Conn) net.Conn
   + func wrapRefused(c net.Conn, handshake time.Duration) net.Conn
   ```
+````
+
+#### Illustrate the change
+
+A fenced block shows one surface. A diagram shows how the changed parts relate, so a reviewer sees the shape before the details. GitHub draws a `mermaid` fence in the body, and the fence is free under the word limit.
+
+- Put one diagram above the bullets. Draw the changed parts and only the neighbours they touch, about 10 boxes at most.
+- Write the pseudo-code inside the box. A changed box holds its `before` and `after` lines.
+- Mark the change the same way every time. Added is a green box and a thick `==>` arrow. Changed is an amber box. Removed is a dotted `-.->` arrow labelled `gone`. Unchanged stays plain.
+- Say it in words too, since colour alone fails some readers.
+- Pick the type by the relation. Use a flowchart for calls and data flow, a sequence diagram for order, an ER diagram for a data model and a state diagram for a lifecycle.
+- Skip it when one part changed and its relations did not. The before and after block is enough.
+- Open the PR page and look at the drawn diagram. GitHub shows an error box for a broken one.
+
+````markdown
+```mermaid
+flowchart LR
+  task["saved task<br/>publish(folder)"]
+  summary["summary.go<br/>before: strips pictures<br/>after: keeps the result's own"]:::changed
+  store["pictures.go<br/>store(files): commit"]:::added
+  page["result page<br/>needs sign-in"]
+  comment["PR comment<br/>before: link only<br/>after: pictures inline"]:::changed
+
+  task --> summary
+  task --> page
+  summary ==>|"new: picture files"| store
+  store ==>|"new: image URLs"| comment
+  page -.->|"gone: only way to see evidence"| comment
+
+  classDef added fill:#dafbe1,stroke:#1a7f37,color:#1f2328
+  classDef changed fill:#fff8c5,stroke:#9a6700,color:#1f2328
+```
 ````
 
 ### Verification

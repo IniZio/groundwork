@@ -8,76 +8,100 @@ import type { RuleCases } from '../../src/engine/types.js';
 
 const BLOB = 'https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0';
 const CHANGED = `## What changed\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).`;
+const VERIFIED = '## Verification\n\n- ![the run](https://example.com/run.png)';
+const REST = CHANGED + '\n\n' + VERIFIED;
 
 export const cases: RuleCases = {
   valid: [
     {
       why: 'short sentences with one fact each',
-      code: '## Why\n\nThe client printed no output. Users saw only progress lines.\n\n' + CHANGED,
+      code: '## Why\n\nThe client printed no output. Users saw only progress lines.\n\n' + REST,
     },
     {
       why: 'a colon that ends a line before a list',
-      code: '## Why\n\nTwo things changed:\n\n- The log is followed.\n- The frame is new.\n\n' + CHANGED,
+      code: '## Why\n\nTwo things changed:\n\n- The log is followed.\n- The frame is new.\n\n' + REST,
     },
     {
       why: 'a path inside a link label that points at a commit sha',
-      code: '## Why\n\nSee [`client.rs`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/client.rs#L1) for the loop.\n\n' + CHANGED,
+      code: '## Why\n\nSee [`client.rs`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/client.rs#L1) for the loop.\n\n' + REST,
     },
     {
       why: 'a What changed bullet with a blob link, a diff link and fenced pseudo-code',
-      code: '## Why\n\nOne fact.\n\n## What changed\n\n- Adds [`a.ts`](' + BLOB + '/a.ts#L1) ([diff](https://github.com/o/r/pull/1/files#diff-abc)).\n\n  ```ts\n  retry(call: Call, max: number): Result  // was: retry(call: Call)\n  ```\n  - Nested note with no link.',
+      code: '## Why\n\nOne fact.\n\n## What changed\n\n- Adds [`a.ts`](' + BLOB + '/a.ts#L1) ([diff](https://github.com/o/r/pull/1/files#diff-abc)).\n\n  ```ts\n  retry(call: Call, max: number): Result  // was: retry(call: Call)\n  ```\n  - Nested note with no link.\n\n## Verification\n\n- ![the run](https://example.com/run.png)',
+    },
+    {
+      why: 'a Verification bullet with fenced output',
+      code: '## Why\n\nOne fact.\n\n' + CHANGED + '\n\n## Verification\n\n- Output of the run.\n\n  ```\n  ok 3 tests\n  ```',
+    },
+    {
+      why: 'a Verification bullet that links the run',
+      code: '## Why\n\nOne fact.\n\n' + CHANGED + '\n\n## Verification\n\n- Ran it in [the job](https://github.com/o/r/actions/runs/123).',
+    },
+    {
+      why: 'a Verification bullet that says why it was not run',
+      code: '## Why\n\nOne fact.\n\n' + CHANGED + '\n\n## Verification\n\n- Not run. The staging host is down.',
     },
   ],
   invalid: [
     {
       why: 'a Scope heading',
-      code: '## Why\n\nOne fact.\n\n' + CHANGED + '\n\n## Scope\n\nOne file.',
-      findings: [{ ruleId: 'pr-body', message: 'heading is not allowed; use one of Why, What changed, Tradeoffs, Blast Radius, Review tier' }],
+      code: '## Why\n\nOne fact.\n\n' + REST + '\n\n## Scope\n\nOne file.',
+      findings: [{ ruleId: 'pr-body', message: 'heading is not allowed; use one of Why, What changed, Verification, Tradeoffs, Blast Radius' }],
     },
     {
-      why: 'a Verification heading',
-      code: '## Why\n\nOne fact.\n\n' + CHANGED + '\n\n## Verification\n\nRan once.',
-      findings: [{ ruleId: 'pr-body', message: 'heading is not allowed; use one of Why, What changed, Tradeoffs, Blast Radius, Review tier' }],
+      why: 'a Review tier heading',
+      code: '## Why\n\nOne fact.\n\n' + REST + '\n\n## Review tier\n\nProven by one real run.',
+      findings: [{ ruleId: 'pr-body', message: 'heading is not allowed; use one of Why, What changed, Verification, Tradeoffs, Blast Radius' }],
+    },
+    {
+      why: 'a Verification bullet that only claims a result',
+      code: '## Why\n\nOne fact.\n\n' + CHANGED + '\n\n## Verification\n\n- Ran it once and it worked.',
+      findings: [{ ruleId: 'pr-body', message: 'Verification bullet shows no evidence; add an image, a fenced output or a link to the run, or start it with "Not run." and say why' }],
+    },
+    {
+      why: 'a PR body without the required Verification heading',
+      code: '## Why\n\nOne fact.\n\n' + CHANGED,
+      findings: [{ ruleId: 'pr-body', message: 'PR body has no "## Verification" heading' }],
     },
     {
       why: 'a What changed bullet without a commit-pinned file link',
-      code: '## Why\n\nOne fact.\n\n## What changed\n\n- Edits the client.',
+      code: '## Why\n\nOne fact.\n\n## What changed\n\n- Edits the client.\n\n## Verification\n\n- ![the run](https://example.com/run.png)',
       findings: [{ ruleId: 'pr-body', message: 'What changed bullet has no commit-pinned file link; add [`file`](https://github.com/<owner>/<repo>/blob/<sha>/<file>)' }],
     },
     {
       why: 'a semicolon joins two clauses',
-      code: '## Why\n\nThe log is followed; the frame is new.\n\n' + CHANGED,
+      code: '## Why\n\nThe log is followed; the frame is new.\n\n' + REST,
       findings: [{ ruleId: 'pr-body', message: 'a semicolon joins clauses; split it into two sentences' }],
     },
     {
       why: 'a colon joins clauses mid-sentence',
-      code: '## Why\n\nOne test changed: the registry counts 26 kinds.\n\n' + CHANGED,
+      code: '## Why\n\nOne test changed: the registry counts 26 kinds.\n\n' + REST,
       findings: [{ ruleId: 'pr-body', message: 'a colon joins clauses mid-sentence; split it into two sentences' }],
     },
     {
       why: 'a blob link pinned to a branch name',
-      code: '## Why\n\nSee [the loop](https://github.com/o/r/blob/main/client.rs).\n\n' + CHANGED,
+      code: '## Why\n\nSee [the loop](https://github.com/o/r/blob/main/client.rs).\n\n' + REST,
       findings: [{ ruleId: 'pr-body', message: 'blob link ref "main" is not a commit sha (7-40 hex digits)' }],
     },
     {
       why: 'a PR body without the required What changed heading',
-      code: '## Why\n\nThe client printed no output.',
+      code: '## Why\n\nThe client printed no output.\n\n## Verification\n\n- ![the run](https://example.com/run.png)',
       findings: [{ ruleId: 'pr-body', message: 'PR body has no "## What changed" heading' }],
     },
     {
       why: 'a Why section over 3 sentences',
-      code: '## Why\n\nOne fact. Two facts. Three facts. Four facts.\n\n' + CHANGED,
+      code: '## Why\n\nOne fact. Two facts. Three facts. Four facts.\n\n' + REST,
       findings: [{ ruleId: 'pr-body', message: 'section has 4 sentences; the limit is 1-3' }],
     },
     {
       why: 'a What changed section over 3 bullets',
-      code: '## Why\n\nOne fact.\n\n## What changed\n\n- One [a](' + BLOB + '/a.ts).\n- Two [a](' + BLOB + '/a.ts).\n- Three [a](' + BLOB + '/a.ts).\n- Four [a](' + BLOB + '/a.ts).',
+      code: '## Why\n\nOne fact.\n\n## What changed\n\n- One [a](' + BLOB + '/a.ts).\n- Two [a](' + BLOB + '/a.ts).\n- Three [a](' + BLOB + '/a.ts).\n- Four [a](' + BLOB + '/a.ts).\n\n## Verification\n\n- ![the run](https://example.com/run.png)',
       findings: [{ ruleId: 'pr-body', message: 'section has 4 bullets; the limit is 1-3' }],
     },
     {
       why: 'a PR body over 200 words',
-      code: `## Why\n\nOne fact.\n\n## What changed\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).\n\n## Tradeoffs\n\n${'Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. '.repeat(10).trim()}`,
-      findings: [{ ruleId: 'pr-body', message: 'body has 218 words; the limit is 200' }],
+      code: `## Why\n\nOne fact.\n\n## What changed\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).\n\n## Verification\n\n- ![the run](https://example.com/run.png)\n\n## Tradeoffs\n\n${'Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. '.repeat(10).trim()}`,
+      findings: [{ ruleId: 'pr-body', message: 'body has 219 words; the limit is 200' }],
     },
   ],
 };

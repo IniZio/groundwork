@@ -57,7 +57,7 @@ function denyReason(findings: ReturnType<typeof checkProse>): string {
   return [
     "house-rules: this PR body breaks the pr-body prose rules:",
     ...formatFindings(findings),
-    "Fix: split each long sentence into short ones with one fact each, replace `;` and mid-sentence `:` with a full stop, link files with a commit-sha URL, keep Why to 1-3 sentences and What changed to 1-3 bullets, keep the body within 200 words by moving proof into a <details> block, and link a commit-sha file URL in every What changed bullet (a fenced pseudo-code block and a diff link may follow it), and use only the headings Why, What changed, Tradeoffs, Blast Radius, Review tier (Why and What changed are required).",
+    "Fix: split each long sentence into short ones with one fact each, replace `;` and mid-sentence `:` with a full stop, link files with a commit-sha URL, keep Why to 1-3 sentences and What changed to 1-3 bullets, keep the body within 200 words by moving proof into a <details> block, and link a commit-sha file URL in every What changed bullet (a fenced pseudo-code block and a diff link may follow it), show evidence in every Verification bullet (an image, a fenced output or a link to the run, or start it with \"Not run.\" and say why), and use only the headings Why, What changed, Verification, Tradeoffs, Blast Radius (Why, What changed and Verification are required).",
   ].join("\n");
 }
 

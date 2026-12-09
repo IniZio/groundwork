@@ -3,11 +3,11 @@ import { checkProse } from './prose.js'
 import { MAX_PR_WORDS } from './index.js'
 
 const filler = (n: number) => Array.from({ length: n }, (_, i) => `W${i}${(i + 1) % 20 === 0 ? '.' : ''}`).join(' ')
-const CAP = 'body has'
+const CAP = 'words; the limit is 200'
 const capFindings = (md: string, pr = true) => checkProse(md, { pr }).filter((f) => f.reason.includes(CAP))
 const FILE = '[a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts)'
-/** `## Why`, `One.`, `## What changed`, the bullet label `a` and `## Tradeoffs` make 6 words. */
-const withWords = (total: number, extra = '') => `## Why\n\nOne.\n\n## What changed\n\n- ${FILE}\n\n## Tradeoffs\n\n${filler(total - 6)}.\n${extra}`
+/** `## Why`, `One.`, `## What changed`, the bullet label `a`, `## Verification` (its image is free) and `## Tradeoffs` make 7 words. */
+const withWords = (total: number, extra = '') => `## Why\n\nOne.\n\n## What changed\n\n- ${FILE}\n\n## Verification\n\n- ![run](https://example.com/run.png)\n\n## Tradeoffs\n\n${filler(total - 7)}.\n${extra}`
 const atCap = (extra: string) => withWords(200, `\n${extra}\n`)
 
 describe('PR body word cap', () => {

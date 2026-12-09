@@ -12,8 +12,8 @@ export type MarkdownHost = { Bun?: { markdown?: { render?: (s: string, cb: Rende
 export function markdownAvailable(host: MarkdownHost = globalThis): boolean {
   return host.Bun?.markdown?.render !== undefined;
 }
-export const PR_HEADINGS = ["Why", "What changed", "Tradeoffs", "Blast Radius", "Review tier"];
-const REQUIRED_HEADINGS = ["Why", "What changed"];
+export const PR_HEADINGS = ["Why", "What changed", "Verification", "Tradeoffs", "Blast Radius"];
+const REQUIRED_HEADINGS = ["Why", "What changed", "Verification"];
 const MAX_SECTION_ITEMS = 3;
 
 const CODE_OPEN = "\u0001";
@@ -171,37 +171,89 @@ function sectionFindings(units: Unit[]): Finding[] {
   return out;
 }
 
-/** Each top-level bullet under `## What changed` needs a commit-pinned file link. Nested bullets and fenced code belong to their top-level bullet. Read from the raw text because the parser flattens nesting. */
-function bulletLinkFindings(markdown: string): Finding[] {
-  const out: Finding[] = [];
-  let inFence = false;
+const BULLET_MARK = /^(?:[-*+]|\d+[.)])\s/;
+
+/** `lines` holds the bullet's own text outside fences. `fences` holds each fenced block's inner lines. */
+interface Bullet { first: string; lines: string[]; fences: string[][] }
+
+interface Section { seen: boolean; bullets: Bullet[] }
+
+/** Top-level bullets of a level 1-2 section, read from the raw text because the parser flattens nesting. A bullet runs to the next top-level bullet or level 1-2 heading, so nested bullets, fenced code and a following block at column 0 belong to it. `seen` says whether the section heading exists. */
+function topLevelBullets(markdown: string, title: string): Section {
+  const bullets: Bullet[] = [];
+  let seen = false;
+  let fence: string | null = null;
   let inSection = false;
-  let bullet: { first: string; linked: boolean } | null = null;
-  const close = () => {
-    if (bullet && !bullet.linked) out.push({ quote: bullet.first, reason: "What changed bullet has no commit-pinned file link; add [`file`](https://github.com/<owner>/<repo>/blob/<sha>/<file>)" });
-    bullet = null;
-  };
+  let bullet: Bullet | null = null;
   for (const line of markdown.split(/\r?\n/)) {
-    if (/^\s*(?:```|~~~)/.test(line)) {
-      inFence = !inFence;
+    const mark = /^\s*(`{3,}|~{3,})\s*(.*)$/.exec(line);
+    if (fence !== null) {
+      const closes = mark?.[1]?.startsWith(fence) && mark[2] === "";
+      if (closes) fence = null;
+      else bullet?.fences.at(-1)?.push(line);
       continue;
     }
-    if (inFence) continue;
+    if (mark) {
+      fence = mark[1] ?? null;
+      bullet?.fences.push([]);
+      continue;
+    }
     const heading = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
     if (heading && (heading[1]?.length ?? 9) <= 2) {
-      close();
-      inSection = (heading[2] ?? "").toLowerCase() === "what changed";
+      bullet = null;
+      inSection = (heading[2] ?? "").toLowerCase() === title;
+      seen ||= inSection;
       continue;
     }
     if (!inSection) continue;
-    if (/^(?:[-*+]|\d+[.)])\s/.test(line)) {
-      close();
-      bullet = { first: line.replace(/^(?:[-*+]|\d+[.)])\s+/, "").trim().slice(0, 60), linked: false };
+    if (BULLET_MARK.test(line)) {
+      bullet = { first: line.replace(BULLET_MARK, "").trim().slice(0, 60), lines: [], fences: [] };
+      bullets.push(bullet);
     }
-    if (bullet && SHA_BLOB_LINK.test(line)) bullet.linked = true;
+    bullet?.lines.push(line);
   }
-  close();
-  return out;
+  return { seen, bullets };
+}
+
+/** Each top-level bullet under `## What changed` needs a commit-pinned file link. */
+function bulletLinkFindings(markdown: string): Finding[] {
+  return topLevelBullets(markdown, "what changed")
+    .bullets.filter((b) => !b.lines.some((line) => SHA_BLOB_LINK.test(line)))
+    .map((b) => ({ quote: b.first, reason: "What changed bullet has no commit-pinned file link; add [`file`](https://github.com/<owner>/<repo>/blob/<sha>/<file>)" }));
+}
+
+const IMAGE = /!\[[^\]]*\]\([^)]*\)/;
+const MEDIA_TAG = /<(?:img|video)\b/i;
+const URL_ANYWHERE = /https?:\/\/[^\s)<>"'\]]+/gi;
+const SOURCE_LINK = /^https?:\/\/(?:www\.)?github\.com\/[^/\s]+\/[^/\s]+\/(?:blob|tree)\//i;
+const RAW_TRUE = /[?&]raw=true\b/;
+const NOT_RUN = /^[*_]*not run\b(.*)$/is;
+const NO_EVIDENCE =
+  'Verification bullet shows no evidence; add an image, a fenced output or a link to the run, or start it with "Not run." and say why';
+
+/** A link to source code is not evidence, but a blob link with `?raw=true` serves an image. */
+function hasEvidence(b: Bullet): boolean {
+  const text = b.lines.join("\n");
+  return (
+    b.fences.some((fence) => fence.some((line) => line.trim() !== "")) ||
+    IMAGE.test(text) ||
+    MEDIA_TAG.test(text) ||
+    [...text.matchAll(URL_ANYWHERE)].some(([url]) => !SOURCE_LINK.test(url) || RAW_TRUE.test(url))
+  );
+}
+
+/** An explicit gap starts with "Not run" and gives a reason in more words. */
+function isGap(b: Bullet): boolean {
+  const rest = NOT_RUN.exec(b.lines.join(" ").replace(BULLET_MARK, "").trim())?.[1];
+  return rest !== undefined && /[\p{L}\p{N}]/u.test(rest);
+}
+
+/** Each top-level bullet under `## Verification` shows evidence or is an explicit gap. A missing heading is reported by headingFindings. */
+function verificationFindings(markdown: string): Finding[] {
+  const { seen, bullets } = topLevelBullets(markdown, "verification");
+  if (!seen) return [];
+  if (bullets.length === 0) return [{ quote: "## Verification", reason: "section has 0 bullets; it needs at least 1" }];
+  return bullets.filter((b) => !hasEvidence(b) && !isGap(b)).map((b) => ({ quote: b.first, reason: NO_EVIDENCE }));
 }
 
 /** Counts what a reader sees on the open page, so fenced code, images, link URLs and `<details>` content are free. A code span counts as one word. */
@@ -225,7 +277,7 @@ export function checkProse(markdown: string, opts: ProseOptions): Finding[] {
     for (const sentence of sentences(unit.text)) findings.push(...sentenceFindings(sentence, opts.pr));
   }
   findings.push(...blobFindings(parsed.units.filter((u) => u.kind === "prose").map((u) => restore(u.text)), parsed.hrefs));
-  if (opts.pr) findings.push(...headingFindings(parsed.units), ...sectionFindings(parsed.units), ...bulletLinkFindings(markdown), ...wordCapFindings(parsed.units));
+  if (opts.pr) findings.push(...headingFindings(parsed.units), ...sectionFindings(parsed.units), ...bulletLinkFindings(markdown), ...verificationFindings(markdown), ...wordCapFindings(parsed.units));
 
   const seen = new Set<string>();
   return findings.filter((f) => {

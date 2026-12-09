@@ -4,8 +4,9 @@ import path from "node:path";
 import { makeRepo } from "../hooks/commit-sandbox.js";
 
 const REPO = path.resolve(import.meta.dir, "../..");
-const GOOD = "## Why\n\nOne fact.\n\n## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).";
-const BAD = "## Why\n\nOne fact; another fact.\n\n## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).";
+const VERIFIED = "\n\n## Verification\n\n- [run](https://github.com/o/r/actions/runs/1).";
+const GOOD = "## Why\n\nOne fact.\n\n## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts)." + VERIFIED;
+const BAD = "## Why\n\nOne fact; another fact.\n\n## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts)." + VERIFIED;
 const BAD_REASON = "a semicolon joins clauses";
 
 async function spawnGuard(command: string, cwd: string) {

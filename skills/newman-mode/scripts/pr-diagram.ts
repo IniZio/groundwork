@@ -4,9 +4,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { projectionsOrExit } from "./projections.ts";
 
-const CLI = "projections";
-const CLI_VERSION = /\b0\.4\.\d+\b/;
 const CHANGES = ["added", "removed", "modified", "same"];
 
 type Change = "added" | "removed" | "modified" | "same";
@@ -83,7 +82,7 @@ function extraction(spec: Spec, side: Side) {
 }
 
 /** Projections reads definitions from a git repository with a commit, so the render gets a throwaway one. */
-async function draw(spec: Spec, png: string, html: string | undefined): Promise<void> {
+async function draw(cli: string, spec: Spec, png: string, html: string | undefined): Promise<void> {
   const dir = mkdtempSync(path.join(tmpdir(), "pr-diagram-"));
   try {
     mkdirSync(path.join(dir, ".projections"));
@@ -91,9 +90,9 @@ async function draw(spec: Spec, png: string, html: string | undefined): Promise<
     await $`git init -q && git -c user.name=pr-diagram -c user.email=pr-diagram@localhost -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -q --allow-empty -m start`.cwd(dir).quiet();
     for (const side of ["before", "after"] as const) {
       writeFileSync(path.join(dir, `${side}.raw.json`), JSON.stringify(extraction(spec, side)));
-      await $`${CLI} show --from ${side}.raw.json -p change --output ${side}.json`.cwd(dir).quiet();
+      await $`${cli} show --from ${side}.raw.json -p change --output ${side}.json`.cwd(dir).quiet();
     }
-    const r = await $`${CLI} compare --before-extraction before.json --after-extraction after.json -p change --png out.png --scale 2 --html out.html`.cwd(dir).quiet();
+    const r = await $`${cli} compare --before-extraction before.json --after-extraction after.json -p change --png out.png --scale 2 --html out.html`.cwd(dir).quiet();
     const warnings = r.stderr.toString().split("\n").filter((l) => /warning:|cuts .* off|draws it smaller|of its size/.test(l));
     if (warnings.length > 0) throw new Error(`the picture is clipped or too small to read; draw fewer boxes\n${warnings.join("\n")}`);
     for (const [from, to] of [["out.png", png], ["out.html", html]] as const) {
@@ -122,10 +121,9 @@ if (problems.length > 0) fail(1, ...problems);
 console.log(sites.join("\n"));
 
 if (png && !values.check) {
-  const version = Bun.which(CLI) ? await $`${CLI} --version`.quiet().nothrow().text() : "";
-  if (!CLI_VERSION.test(version)) fail(3, `needs projections 0.4.x, found ${version.trim() || "none"}; draw the change as a Mermaid fence instead`);
+  const cli = await projectionsOrExit();
   try {
-    await draw(spec, path.resolve(png), values.html && path.resolve(values.html));
+    await draw(cli, spec, path.resolve(png), values.html && path.resolve(values.html));
   } catch (e) {
     fail(1, e instanceof $.ShellError ? e.stderr.toString() : String(e));
   }

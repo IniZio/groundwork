@@ -1,5 +1,7 @@
 # Human-facing prose
 
+Read this file to the end before you write. For a PR body, read [`pr-picture.md`](pr-picture.md) too.
+
 Applies to PR bodies, `doc/`, READMEs and commit messages. Write from the reviewer's view of the repo at the PR base, never from the dev journal.
 
 The house-rules `pr-body` rule enforces the sentence, link and heading rules below. It also checks the headings, the file links, the evidence under `## Verification` and the word limits. In a repo that enables it, `gh pr create`, `gh pr edit`, `gh api` PR writes and top-level PR comments are denied until the body passes, behind a wrapper such as `timeout` too. Run `bun <house-rules>/src/cli/main.ts prose <file> --pr` on a draft before you open the PR.
@@ -55,14 +57,13 @@ Use `##` headings in this order. This overrides pstack's Opening a PR playbook. 
 
 ### What changed
 
-A reviewer reads this section instead of the diff for the first pass. Each bullet is one change a reviewer should judge.
+A reviewer reads this section instead of the diff for the first pass. Open it with a picture drawn by Projections, then the bullets. Read [`pr-picture.md`](pr-picture.md) for how to draw it. The `pr-body` rule denies a body with no picture, and a fenced block or Mermaid does not count. Each bullet is one change a reviewer should judge.
 
 - Open with the file link and the diff link, then one sentence on the behaviour change.
 - Under the bullet, a fenced block shows the surface that changed, before and after. Pick the view from the table below. Never paste the body of a function.
 - Generate the block where a command can print the surface. Run the same command at the merge base and at the head, then keep only the lines that differ. A block written from memory shows what you meant to change, not what changed.
 - Order bullets by what deserves review, such as a new contract, a changed default or a risky branch. Fold renames, moved tests and mechanical edits into one last bullet, or leave them out.
 - Proof goes in `## Verification`, not here.
-- When the change adds, removes or reroutes a relation between parts, open the section with a picture. See Illustrate the change.
 
 | Surface | Show before and after | Get it from |
 | --- | --- | --- |
@@ -84,69 +85,6 @@ The table follows GitHub Next's [Projections](https://githubnext.com/projects/pr
   - func wrap(c net.Conn) net.Conn
   + func wrapRefused(c net.Conn, handshake time.Duration) net.Conn
   ```
-````
-
-#### Illustrate the change
-
-A fenced block shows one surface. A picture shows how the changed parts relate, so a reviewer sees the shape before the details. Draw it with the `projections` CLI and put it above the bullets. Attach it like any other image. Images are free under the word limit.
-
-| What changed | Draw it with |
-| --- | --- |
-| A surface an extractor reads, such as an OpenAPI file, a database schema, routes or CI jobs | `projections compare` |
-| Calls or data flow between parts | `scripts/pr-diagram.ts` |
-| `projections` 0.4.x is missing | A `mermaid` fence |
-| One part, and its relations stayed the same | Nothing. The before and after block is enough |
-
-**From an extractor.** `projections extractor list` names them and `projections extractor view <name>` prints a definition. If the repository has none for this surface, save it as `.projections/<id>.json`, list `.projections/` in `.git/info/exclude`, and run:
-
-```bash
-projections compare <base>..<head> -p <id> --definition-revision working-tree --png change.png --scale 2
-```
-
-- Use the PR's base commit, `gh pr view <pr> --json baseRefOid`. After a rebase merge, `<merge>^1` holds all but the last commit, so the picture misses most of the PR.
-- `No changes` on a real diff means the wrong range or the wrong view. It proves nothing. `go-public-api`, for one, skips `internal/` packages.
-- A `note:` that the image cuts content off means a reviewer sees part of the change. Narrow it with `--entity <id>`.
-- `--trust` runs the repository's own code. Pass it only for a repository you would build anyway.
-
-**From your own description.** Write the boxes and arrows in one file, then run `bun <newman-mode>/scripts/pr-diagram.ts change.json change.png --base <base>`.
-
-```json
-{
-  "title": "Pictures in the PR comment",
-  "boxes": [
-    { "id": "post", "in": "answer", "kind": "function", "label": "Service.post", "change": "modified",
-      "lines": { "does": ["put(section)", "pictures() then put(section)"] } },
-    { "id": "pictures", "in": "answer", "kind": "function", "label": "pictures(task) map[path]url", "change": "added" }
-  ],
-  "arrows": [
-    { "from": "post", "to": "pictures", "kind": "calls", "change": "added", "at": "internal/answer/service.go:137" }
-  ]
-}
-```
-
-- Every arrow needs `at`, the line that makes the relation. The script refuses a `calls` arrow whose line does not name the target, and prints every line it read. Read that list: for other kinds only you can tell whether the line fits.
-- A modified box shows each `lines` entry struck through, then new. An added box shows only its label, so put the signature there.
-- Draw the changed parts and only the neighbours they touch, about 10 boxes at most. A larger set collapses into one box that says how many.
-
-**Either way**
-
-- Open the image before you attach it, and open the PR page after.
-- Say in words what the picture shows, since colour alone fails some readers.
-- Never publish a picture of a private repository outside the PR without the user's yes.
-- To install, ask the user first. Download `gh-projections-<os>-<arch>` from the v0.4.0 release of `githubnext/projections`, check it with `gh attestation verify <file> -R githubnext/projections`, and save it as `projections` on the PATH.
-
-**Mermaid fallback.** Write the pseudo-code inside the box. Added is a green box and a thick `==>` arrow, changed is an amber box with `before` and `after` lines, and removed is a dotted `-.->` arrow labelled `gone`.
-
-````markdown
-```mermaid
-flowchart LR
-  summary["summary.go<br/>before: strips pictures<br/>after: keeps the result's own"]:::changed
-  store["pictures.go<br/>store(files): commit"]:::added
-  summary ==>|"new: picture files"| store
-
-  classDef added fill:#dafbe1,stroke:#1a7f37,color:#1f2328
-  classDef changed fill:#fff8c5,stroke:#9a6700,color:#1f2328
-```
 ````
 
 ### Verification

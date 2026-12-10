@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 const SCRIPT = path.resolve(import.meta.dir, "../../skills/newman-mode/scripts/pr-diagram.ts");
-const CLI = "projections";
+const PINNED = path.resolve(import.meta.dir, "../../skills/newman-mode/scripts/projections.ts");
 interface LooseBox { id: string; in: string; kind: string; label: string; change?: string; lines?: Record<string, string[]> }
 interface LooseSpec { title: string; boxes: LooseBox[]; arrows: { from: string; to: string; kind: string; change?: string; at?: string }[] }
 let repo: string;
@@ -105,23 +105,48 @@ describe("pr-diagram refuses a spec that would draw a wrong picture", () => {
 });
 
 describe("pr-diagram draws the picture", () => {
-  test("a missing CLI exits 3 and names the fallback", () => {
-    const r = run(good, ["out.png"], { PATH: "/usr/bin:/bin" });
+  const offline = (cache: string) => ({ XDG_CACHE_HOME: cache, HTTPS_PROXY: "http://127.0.0.1:1", https_proxy: "http://127.0.0.1:1", NO_PROXY: "", no_proxy: "" });
+
+  test("a CLI that can't be fetched exits 3 and draws nothing", () => {
+    const r = run(good, ["out.png"], offline(path.join(repo, "empty-cache")));
     expect(r.exit).toBe(3);
-    expect(r.err).toContain("Mermaid");
+    expect(r.err).toContain("projections is unavailable");
     expect(existsSync(path.join(repo, "out.png"))).toBe(false);
   });
 
-  test.skipIf(Bun.which(CLI) === null)("a picture too big to read is refused", () => {
+  test("a cached CLI with the wrong checksum is never run", () => {
+    const cache = path.join(repo, "bad-cache");
+    const dir = path.join(cache, "groundwork/projections-0.4.0");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "projections"), `#!/bin/sh\ntouch ${repo}/ran\n`, { mode: 0o755 });
+    expect(run(good, ["out.png"], offline(cache)).exit).toBe(3);
+    expect(existsSync(path.join(repo, "ran"))).toBe(false);
+  });
+
+  test("a clean machine fetches the pinned CLI, ignores the PATH and passes the exit code on", () => {
+    const fake = path.join(repo, "fake-bin");
+    mkdirSync(fake);
+    writeFileSync(path.join(fake, "projections"), "#!/bin/sh\necho projections 9.9.9\n", { mode: 0o755 });
+    const env = { ...process.env, XDG_CACHE_HOME: path.join(repo, "clean-cache"), PATH: `${fake}:${process.env.PATH}` };
+    const cli = (...args: string[]) => Bun.spawnSync([process.execPath, PINNED, ...args], { cwd: repo, env });
+    const first = cli("--version");
+    expect(first.stdout.toString().trim()).toBe("projections 0.4.0");
+    expect(first.stderr.toString()).toContain("downloading");
+    const second = cli("--version");
+    expect(second.stderr.toString()).toBe("");
+    expect(cli("no-such-command").exitCode).not.toBe(0);
+  }, 300_000);
+
+  test("a picture too big to read is refused", () => {
     const many = Array.from({ length: 40 }, (_, i) => ({ id: `b${i}`, in: "steps", kind: "function", label: `step${i}(input) output`, change: "added" }));
     const arrows = many.slice(1).map((b, i) => ({ from: `b${i}`, to: b.id, kind: "next", change: "added", at: "post.go:2" }));
     const r = run({ title: "Big", boxes: many, arrows }, ["big.png"]);
     expect(r.err).toContain("clipped or too small");
     expect(r.exit).toBe(1);
     expect(existsSync(path.join(repo, "big.png"))).toBe(false);
-  }, 60_000);
+  }, 300_000);
 
-  test.skipIf(Bun.which(CLI) === null)("writes a PNG and an interactive page, and replaces an old PNG", () => {
+  test("writes a PNG and an interactive page, and replaces an old PNG", () => {
     mkdirSync(path.join(repo, "shots"), { recursive: true });
     const png = path.join(repo, "shots/out.png");
     writeFileSync(png, "old");
@@ -131,5 +156,5 @@ describe("pr-diagram draws the picture", () => {
     expect(readFileSync(png).subarray(1, 4).toString()).toBe("PNG");
     expect(/<title>[^<]*/.exec(readFileSync(path.join(repo, "shots/out.html"), "utf8"))?.[0]).toContain("Pictures");
     expect(r.out).toContain("1 added, 1 modified of 3 boxes");
-  }, 60_000);
+  }, 300_000);
 });

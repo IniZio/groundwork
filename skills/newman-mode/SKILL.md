@@ -11,7 +11,8 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
 
 | Trigger | File |
 | --- | --- |
-| Writing a PR body, `doc/` page, README or commit | `references/human-prose.md` |
+| Writing a PR body, `doc/` page, README or commit | `references/human-prose.md`, in full |
+| Opening or editing a PR | `references/pr-picture.md` too. Every PR body opens `## What changed` with a Projections picture |
 | Claiming a test, check or fix works, or reviewing a worker's claim | `references/proof.md` |
 | Briefing, slicing or dispatching subagents | `references/briefs.md` |
 | Creating a Rust or Go project, or setting up its lint, format or CI | `playbooks/<lang>-project.md` |

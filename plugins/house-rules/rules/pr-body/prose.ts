@@ -176,11 +176,13 @@ const BULLET_MARK = /^(?:[-*+]|\d+[.)])\s/;
 /** `lines` holds the bullet's own text outside fences. `fences` holds each fenced block's inner lines. */
 interface Bullet { first: string; lines: string[]; fences: string[][] }
 
-interface Section { seen: boolean; bullets: Bullet[] }
+/** `text` is everything in the section outside fences, bullets included. */
+interface Section { seen: boolean; text: string; bullets: Bullet[] }
 
 /** Top-level bullets of a level 1-2 section, read from the raw text because the parser flattens nesting. A bullet runs to the next top-level bullet or level 1-2 heading, so nested bullets, fenced code and a following block at column 0 belong to it. `seen` says whether the section heading exists. */
 function topLevelBullets(markdown: string, title: string): Section {
   const bullets: Bullet[] = [];
+  const text: string[] = [];
   let seen = false;
   let fence: string | null = null;
   let inSection = false;
@@ -206,13 +208,14 @@ function topLevelBullets(markdown: string, title: string): Section {
       continue;
     }
     if (!inSection) continue;
+    text.push(line);
     if (BULLET_MARK.test(line)) {
       bullet = { first: line.replace(BULLET_MARK, "").trim().slice(0, 60), lines: [], fences: [] };
       bullets.push(bullet);
     }
     bullet?.lines.push(line);
   }
-  return { seen, bullets };
+  return { seen, text: text.join("\n"), bullets };
 }
 
 /** Each top-level bullet under `## What changed` needs a commit-pinned file link. */
@@ -240,6 +243,17 @@ function hasEvidence(b: Bullet): boolean {
     MEDIA_TAG.test(text) ||
     [...text.matchAll(URL_ANYWHERE)].some(([url]) => !SOURCE_LINK.test(url) || RAW_TRUE.test(url))
   );
+}
+
+const NO_PICTURE = /<!--\s*no picture:\s*[^\s-][^]*?-->/i;
+export const PICTURE_MISSING =
+  "What changed shows no picture; draw how the changed parts relate with Projections (groundwork newman-mode, references/pr-picture.md) and put the image above the bullets, or add <!-- no picture: <reason> --> when one part changed and its relations stayed the same";
+
+/** `## What changed` shows an image or says why not in a comment only an editor of the body sees. A Mermaid fence is not a picture, so every PR uses the same renderer. */
+function pictureFindings(markdown: string): Finding[] {
+  const { seen, text } = topLevelBullets(markdown, "what changed");
+  if (!seen || IMAGE.test(text) || MEDIA_TAG.test(text) || NO_PICTURE.test(text)) return [];
+  return [{ quote: "## What changed", reason: PICTURE_MISSING }];
 }
 
 /** An explicit gap starts with "Not run" and gives a reason in more words. */
@@ -277,7 +291,7 @@ export function checkProse(markdown: string, opts: ProseOptions): Finding[] {
     for (const sentence of sentences(unit.text)) findings.push(...sentenceFindings(sentence, opts.pr));
   }
   findings.push(...blobFindings(parsed.units.filter((u) => u.kind === "prose").map((u) => restore(u.text)), parsed.hrefs));
-  if (opts.pr) findings.push(...headingFindings(parsed.units), ...sectionFindings(parsed.units), ...bulletLinkFindings(markdown), ...verificationFindings(markdown), ...wordCapFindings(parsed.units));
+  if (opts.pr) findings.push(...headingFindings(parsed.units), ...sectionFindings(parsed.units), ...bulletLinkFindings(markdown), ...pictureFindings(markdown), ...verificationFindings(markdown), ...wordCapFindings(parsed.units));
 
   const seen = new Set<string>();
   return findings.filter((f) => {

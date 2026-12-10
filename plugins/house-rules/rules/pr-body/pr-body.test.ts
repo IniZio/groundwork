@@ -5,7 +5,7 @@ const reasons = (md: string, pr = false) => checkProse(md, { pr }).map((f) => f.
 const hasReason = (md: string, part: string, pr = false) => reasons(md, pr).some((r) => r.includes(part))
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ')
 
-const CHANGED = '## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).'
+const CHANGED = '## What changed\n\n<!-- no picture: one part changed -->\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).'
 const VERIFIED = '## Verification\n\n- ![run](https://example.com/run.png)'
 const OK = `## Why\n\nA.\n\n${CHANGED}\n\n${VERIFIED}`
 
@@ -80,10 +80,10 @@ describe('checkProse', () => {
 
   test('each top-level What changed bullet needs a commit-pinned file link', () => {
     const link = '[a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts)'
-    expect(hasReason('## Why\n\nA.\n\n## What changed\n\n- Edits the client.', 'no commit-pinned file link', true)).toBe(true)
-    expect(hasReason(`## Why\n\nA.\n\n## What changed\n\n- One ${link}.\n- Two.`, 'no commit-pinned file link', true)).toBe(true)
-    expect(hasReason('## Why\n\nA.\n\n## What changed\n\n- Edits [a](https://github.com/o/r/pull/1/files).', 'no commit-pinned file link', true)).toBe(true)
-    expect(reasons(`## Why\n\nA.\n\n## What changed\n\n- One ${link}.\n  - nested, no link.\n  \`\`\`ts\n  - fenced: not a bullet\n  \`\`\`\n- Two ${link} ([diff](https://github.com/o/r/pull/1/files)).\n\n${VERIFIED}`, true)).toEqual([])
+    expect(hasReason('## Why\n\nA.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- Edits the client.', 'no commit-pinned file link', true)).toBe(true)
+    expect(hasReason(`## Why\n\nA.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- One ${link}.\n- Two.`, 'no commit-pinned file link', true)).toBe(true)
+    expect(hasReason('## Why\n\nA.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- Edits [a](https://github.com/o/r/pull/1/files).', 'no commit-pinned file link', true)).toBe(true)
+    expect(reasons(`## Why\n\nA.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- One ${link}.\n  - nested, no link.\n  \`\`\`ts\n  - fenced: not a bullet\n  \`\`\`\n- Two ${link} ([diff](https://github.com/o/r/pull/1/files)).\n\n${VERIFIED}`, true)).toEqual([])
   })
 
   test('headings never count as prose sentences', () => {

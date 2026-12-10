@@ -4,7 +4,7 @@ import path from "node:path";
 import { makeRepo } from "../hooks/commit-sandbox.js";
 
 const REPO = path.resolve(import.meta.dir, "../..");
-const CHANGED = "## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n\n## Verification\n\n- [run](https://github.com/o/r/actions/runs/1).\n";
+const CHANGED = "## What changed\n\n<!-- no picture: one part changed -->\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n\n## Verification\n\n- [run](https://github.com/o/r/actions/runs/1).\n";
 const BAD_BODY = `## Why\n\nOne fact; another fact.\n\n${CHANGED}`;
 const GOOD_BODY = `## Why\n\nOne fact.\n\n${CHANGED}`;
 const BAD_REASON = "a semicolon joins clauses";
@@ -179,7 +179,7 @@ describe("guards see through wrappers, by path", () => {
     ["GET with a query field", "gh api -X GET repos/o/r/pulls -f body=@bad.md"],
     ["a review thread reply", "gh api repos/o/r/pulls/1/comments/5/replies -F body=@bad.md"],
     ["an issue's body", "gh api -X PATCH repos/o/r/issues/1 -F body=@bad.md"],
-    ["-f body=@ is literal text", "gh api -X PATCH repos/o/r/pulls/1 -f 'body=## Why\n\nOne fact.\n\n## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n\n## Verification\n\n- [run](https://github.com/o/r/actions/runs/1).'"],
+    ["-f body=@ is literal text", "gh api -X PATCH repos/o/r/pulls/1 -f 'body=## Why\n\nOne fact.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n\n## Verification\n\n- [run](https://github.com/o/r/actions/runs/1).'"],
   ];
   for (const [name, command] of API_ALLOWED) {
     it(`gh api ${name} is allowed`, async () => {
@@ -206,7 +206,7 @@ describe("guards see through wrappers, by path", () => {
 
 describe("PR body word cap, by path", () => {
   const filler = (n: number) => Array.from({ length: n }, (_, i) => `W${i}${(i + 1) % 20 === 0 ? "." : ""}`).join(" ");
-  const withWords = (total: number) => `## Why\n\nOne.\n\n## What changed\n\n- [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n\n## Verification\n\n- ![run](https://example.com/run.png)\n\n## Blast Radius\n\n${filler(total - 8)}.\n`;
+  const withWords = (total: number) => `## Why\n\nOne.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n\n## Verification\n\n- ![run](https://example.com/run.png)\n\n## Blast Radius\n\n${filler(total - 8)}.\n`;
   let repo: string;
 
   beforeAll(() => {

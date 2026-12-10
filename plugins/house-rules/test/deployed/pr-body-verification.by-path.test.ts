@@ -3,7 +3,7 @@ import path from "node:path";
 import { makeRepo } from "../hooks/commit-sandbox.js";
 
 const REPO = path.resolve(import.meta.dir, "../..");
-const HEAD = "## Why\n\nOne fact.\n\n## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n\n## Verification\n\n";
+const HEAD = "## Why\n\nOne fact.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n\n## Verification\n\n";
 const BARE = `${HEAD}- Ran it once and it worked.`;
 const PROVEN = `${HEAD}- Ran it in [the job](https://github.com/o/r/actions/runs/123).`;
 const FENCED = `${HEAD}- Output of the run.\n\n  \`\`\`\n  ok 3 tests\n  \`\`\``;

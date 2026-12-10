@@ -1,4 +1,5 @@
 import type { RuleCases } from '../../src/engine/types.js';
+import { PICTURE_MISSING } from './prose.js';
 
 /**
  * Illustrative cases for the pr-body rule.
@@ -7,12 +8,16 @@ import type { RuleCases } from '../../src/engine/types.js';
  */
 
 const BLOB = 'https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0';
-const CHANGED = `## What changed\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).`;
+const CHANGED = `## What changed\n\n![how the parts relate](https://example.com/change.png)\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).`;
 const VERIFIED = '## Verification\n\n- ![the run](https://example.com/run.png)';
 const REST = CHANGED + '\n\n' + VERIFIED;
 
 export const cases: RuleCases = {
   valid: [
+    {
+      why: 'a What changed section that says why it has no picture',
+      code: `## Why\n\nOne fact.\n\n## What changed\n\n<!-- no picture: one function changed and its callers stayed the same -->\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).\n\n${VERIFIED}`,
+    },
     {
       why: 'short sentences with one fact each',
       code: '## Why\n\nThe client printed no output. Users saw only progress lines.\n\n' + REST,
@@ -27,7 +32,7 @@ export const cases: RuleCases = {
     },
     {
       why: 'a What changed bullet with a blob link, a diff link and fenced pseudo-code',
-      code: '## Why\n\nOne fact.\n\n## What changed\n\n- Adds [`a.ts`](' + BLOB + '/a.ts#L1) ([diff](https://github.com/o/r/pull/1/files#diff-abc)).\n\n  ```ts\n  retry(call: Call, max: number): Result  // was: retry(call: Call)\n  ```\n  - Nested note with no link.\n\n## Verification\n\n- ![the run](https://example.com/run.png)',
+      code: '## Why\n\nOne fact.\n\n## What changed\n\n![how the parts relate](https://example.com/change.png)\n\n- Adds [`a.ts`](' + BLOB + '/a.ts#L1) ([diff](https://github.com/o/r/pull/1/files#diff-abc)).\n\n  ```ts\n  retry(call: Call, max: number): Result  // was: retry(call: Call)\n  ```\n  - Nested note with no link.\n\n## Verification\n\n- ![the run](https://example.com/run.png)',
     },
     {
       why: 'a Verification bullet with fenced output',
@@ -43,6 +48,11 @@ export const cases: RuleCases = {
     },
   ],
   invalid: [
+    {
+      why: 'a What changed section with fenced code and no picture',
+      code: `## Why\n\nOne fact.\n\n## What changed\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).\n\n  \`\`\`mermaid\n  flowchart LR\n  a --> b\n  \`\`\`\n\n${VERIFIED}`,
+      findings: [{ ruleId: 'pr-body', message: PICTURE_MISSING }],
+    },
     {
       why: 'a Scope heading',
       code: '## Why\n\nOne fact.\n\n' + REST + '\n\n## Scope\n\nOne file.',
@@ -65,7 +75,7 @@ export const cases: RuleCases = {
     },
     {
       why: 'a What changed bullet without a commit-pinned file link',
-      code: '## Why\n\nOne fact.\n\n## What changed\n\n- Edits the client.\n\n## Verification\n\n- ![the run](https://example.com/run.png)',
+      code: '## Why\n\nOne fact.\n\n## What changed\n\n![how the parts relate](https://example.com/change.png)\n\n- Edits the client.\n\n## Verification\n\n- ![the run](https://example.com/run.png)',
       findings: [{ ruleId: 'pr-body', message: 'What changed bullet has no commit-pinned file link; add [`file`](https://github.com/<owner>/<repo>/blob/<sha>/<file>)' }],
     },
     {
@@ -95,12 +105,12 @@ export const cases: RuleCases = {
     },
     {
       why: 'a What changed section over 3 bullets',
-      code: '## Why\n\nOne fact.\n\n## What changed\n\n- One [a](' + BLOB + '/a.ts).\n- Two [a](' + BLOB + '/a.ts).\n- Three [a](' + BLOB + '/a.ts).\n- Four [a](' + BLOB + '/a.ts).\n\n## Verification\n\n- ![the run](https://example.com/run.png)',
+      code: '## Why\n\nOne fact.\n\n## What changed\n\n![how the parts relate](https://example.com/change.png)\n\n- One [a](' + BLOB + '/a.ts).\n- Two [a](' + BLOB + '/a.ts).\n- Three [a](' + BLOB + '/a.ts).\n- Four [a](' + BLOB + '/a.ts).\n\n## Verification\n\n- ![the run](https://example.com/run.png)',
       findings: [{ ruleId: 'pr-body', message: 'section has 4 bullets; the limit is 1-3' }],
     },
     {
       why: 'a PR body over 200 words',
-      code: `## Why\n\nOne fact.\n\n## What changed\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).\n\n## Verification\n\n- ![the run](https://example.com/run.png)\n\n## Blast Radius\n\n${'Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. '.repeat(10).trim()}`,
+      code: `## Why\n\nOne fact.\n\n## What changed\n\n![how the parts relate](https://example.com/change.png)\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).\n\n## Verification\n\n- ![the run](https://example.com/run.png)\n\n## Blast Radius\n\n${'Twenty words sit in this one sentence so the body grows past the limit without breaking the sentence limit at all. '.repeat(10).trim()}`,
       findings: [{ ruleId: 'pr-body', message: 'body has 220 words; the limit is 200' }],
     },
   ],

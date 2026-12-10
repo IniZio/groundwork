@@ -62,7 +62,7 @@ describe("pr-body guard", () => {
   }
 
   test("a passing inline body is allowed", () => {
-    const body = "## Why\n\nOne fact.\n\n## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n\n## Verification\n\n- [run](https://github.com/o/r/actions/runs/1).";
+    const body = "## Why\n\nOne fact.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n\n## Verification\n\n- [run](https://github.com/o/r/actions/runs/1).";
     expect(decide(enabled, `gh pr create --body "${body}"`).decision).toBe("allow");
   });
 

@@ -2,13 +2,31 @@
 
 # pr-body
 
-Keeps PR bodies and doc pages readable. On by default; opt out with {"rules":{"pr-body":"off"}} in .house-rules.json. The only option is commentMarkers. Flags a sentence over 25 words, a semicolon or mid-sentence colon that joins clauses, a bare path:line or backticked path outside a link label, a github.com /blob/ link whose ref is not a commit sha, and, in a PR body, a sentence that reports a baseline command (make lint, cargo test, bun test, tsc and similar) as passing, because CI already shows it. A PR body must also have the Why, What changed and Verification headings and may use only the headings Why, What changed, Verification and Blast Radius. Why holds 1-3 sentences and What changed holds 1-3 bullets, counting each list item once whether nested or not. Every top-level What changed bullet needs a markdown link to a github.com /blob/<commit-sha>/ file; nested bullets and fenced code under it need none. Every top-level Verification bullet needs evidence, which is an image, a non-empty fenced block, an img or video tag, or a link or URL that is not a github.com /blob/ or /tree/ source link (a /blob/ link with ?raw=true is an image), anywhere under it including inside a details block, or it must start with Not run followed by the reason. A PR body holds at most 200 words of rendered prose, where fenced code, images, link URLs and <details> blocks do not count. A failing `gh pr create|edit` or `gh api` PATCH or POST to repos/<o>/<r>/pulls[/<n>] is denied, and so is a top-level PR comment (`gh pr comment`, or a `gh api` POST to repos/<o>/<r>/issues/<n>/comments), because proof and updates belong in the PR body. A comment whose body starts with <!-- marker is allowed for a marker listed in the commentMarkers option or in the comma-separated HOUSE_RULES_PR_COMMENT_MARKERS env of the Claude process. Each is seen through a wrapper such as timeout, xargs or bash -c. If this bun has no Bun.markdown the prose check is skipped with a notice; a doc write under doc/, docs/ or README.md gets an advisory.
+Keeps PR bodies and doc pages readable. On by default; opt out with {"rules":{"pr-body":"off"}} in .house-rules.json. The only option is commentMarkers. Flags a sentence over 25 words, a semicolon or mid-sentence colon that joins clauses, a bare path:line or backticked path outside a link label, a github.com /blob/ link whose ref is not a commit sha, and, in a PR body, a sentence that reports a baseline command (make lint, cargo test, bun test, tsc and similar) as passing, because CI already shows it. A PR body must also have the Why, What changed and Verification headings and may use only the headings Why, What changed, Verification and Blast Radius. Why holds 1-3 sentences and What changed holds 1-3 bullets, counting each list item once whether nested or not. Every top-level What changed bullet needs a markdown link to a github.com /blob/<commit-sha>/ file; nested bullets and fenced code under it need none. What changed also needs a picture, which is an image or an img or video tag anywhere in the section, or a <!-- no picture: <reason> --> comment; a fenced block or Mermaid is not a picture. Every top-level Verification bullet needs evidence, which is an image, a non-empty fenced block, an img or video tag, or a link or URL that is not a github.com /blob/ or /tree/ source link (a /blob/ link with ?raw=true is an image), anywhere under it including inside a details block, or it must start with Not run followed by the reason. A PR body holds at most 200 words of rendered prose, where fenced code, images, link URLs and <details> blocks do not count. A failing `gh pr create|edit` or `gh api` PATCH or POST to repos/<o>/<r>/pulls[/<n>] is denied, and so is a top-level PR comment (`gh pr comment`, or a `gh api` POST to repos/<o>/<r>/issues/<n>/comments), because proof and updates belong in the PR body. A comment whose body starts with <!-- marker is allowed for a marker listed in the commentMarkers option or in the comma-separated HOUSE_RULES_PR_COMMENT_MARKERS env of the Claude process. Each is seen through a wrapper such as timeout, xargs or bash -c. If this bun has no Bun.markdown the prose check is skipped with a notice; a doc write under doc/, docs/ or README.md gets an advisory.
 
 > Not in policy.
 
 **Edit-time check**: no | **Languages**: none
 
 ## Allowed
+
+### a What changed section that says why it has no picture
+
+```
+## Why
+
+One fact.
+
+## What changed
+
+<!-- no picture: one function changed and its callers stayed the same -->
+
+- Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
+
+## Verification
+
+- ![the run](https://example.com/run.png)
+```
 
 ### short sentences with one fact each
 
@@ -18,6 +36,8 @@ Keeps PR bodies and doc pages readable. On by default; opt out with {"rules":{"p
 The client printed no output. Users saw only progress lines.
 
 ## What changed
+
+![how the parts relate](https://example.com/change.png)
 
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 
@@ -38,6 +58,8 @@ Two things changed:
 
 ## What changed
 
+![how the parts relate](https://example.com/change.png)
+
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 
 ## Verification
@@ -54,6 +76,8 @@ See [`client.rs`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97
 
 ## What changed
 
+![how the parts relate](https://example.com/change.png)
+
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 
 ## Verification
@@ -69,6 +93,8 @@ See [`client.rs`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97
 One fact.
 
 ## What changed
+
+![how the parts relate](https://example.com/change.png)
 
 - Adds [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1) ([diff](https://github.com/o/r/pull/1/files#diff-abc)).
 
@@ -91,6 +117,8 @@ One fact.
 
 ## What changed
 
+![how the parts relate](https://example.com/change.png)
+
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 
 ## Verification
@@ -111,6 +139,8 @@ One fact.
 
 ## What changed
 
+![how the parts relate](https://example.com/change.png)
+
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 
 ## Verification
@@ -127,6 +157,8 @@ One fact.
 
 ## What changed
 
+![how the parts relate](https://example.com/change.png)
+
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 
 ## Verification
@@ -136,6 +168,30 @@ One fact.
 
 ## Flagged
 
+### a What changed section with fenced code and no picture
+
+```
+## Why
+
+One fact.
+
+## What changed
+
+- Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
+
+  ```mermaid
+  flowchart LR
+  a --> b
+  ```
+
+## Verification
+
+- ![the run](https://example.com/run.png)
+```
+
+**Expected findings:**
+- What changed shows no picture; draw how the changed parts relate with Projections (groundwork newman-mode, references/pr-picture.md) and put the image above the bullets, or add <!-- no picture: <reason> --> when one part changed and its relations stayed the same
+
 ### a Scope heading
 
 ```
@@ -144,6 +200,8 @@ One fact.
 One fact.
 
 ## What changed
+
+![how the parts relate](https://example.com/change.png)
 
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 
@@ -168,6 +226,8 @@ One fact.
 
 ## What changed
 
+![how the parts relate](https://example.com/change.png)
+
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 
 ## Verification
@@ -191,6 +251,8 @@ One fact.
 
 ## What changed
 
+![how the parts relate](https://example.com/change.png)
+
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 
 ## Verification
@@ -210,6 +272,8 @@ One fact.
 
 ## What changed
 
+![how the parts relate](https://example.com/change.png)
+
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 ```
 
@@ -224,6 +288,8 @@ One fact.
 One fact.
 
 ## What changed
+
+![how the parts relate](https://example.com/change.png)
 
 - Edits the client.
 
@@ -244,6 +310,8 @@ The log is followed; the frame is new.
 
 ## What changed
 
+![how the parts relate](https://example.com/change.png)
+
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 
 ## Verification
@@ -263,6 +331,8 @@ One test changed: the registry counts 26 kinds.
 
 ## What changed
 
+![how the parts relate](https://example.com/change.png)
+
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 
 ## Verification
@@ -281,6 +351,8 @@ One test changed: the registry counts 26 kinds.
 See [the loop](https://github.com/o/r/blob/main/client.rs).
 
 ## What changed
+
+![how the parts relate](https://example.com/change.png)
 
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 
@@ -316,6 +388,8 @@ One fact. Two facts. Three facts. Four facts.
 
 ## What changed
 
+![how the parts relate](https://example.com/change.png)
+
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 
 ## Verification
@@ -334,6 +408,8 @@ One fact. Two facts. Three facts. Four facts.
 One fact.
 
 ## What changed
+
+![how the parts relate](https://example.com/change.png)
 
 - One [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).
 - Two [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).
@@ -356,6 +432,8 @@ One fact.
 One fact.
 
 ## What changed
+
+![how the parts relate](https://example.com/change.png)
 
 - Edits [`a.ts`](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts#L1).
 

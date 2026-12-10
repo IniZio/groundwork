@@ -2,7 +2,7 @@ import { describe, test, expect } from 'bun:test'
 import { checkProse } from './prose.js'
 
 const BLOB = 'https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0'
-const HEAD = `## Why\n\nA.\n\n## What changed\n\n- Edits [a](${BLOB}/a.ts).\n\n`
+const HEAD = `## Why\n\nA.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- Edits [a](${BLOB}/a.ts).\n\n`
 const body = (verification: string) => `${HEAD}## Verification\n\n${verification}\n`
 const check = (md: string, pr = true) => checkProse(md, { pr })
 const NO_EVIDENCE =
@@ -71,7 +71,7 @@ describe('## Verification needs evidence in each top-level bullet', () => {
   })
 
   test('evidence in another section does not satisfy Verification', () => {
-    const md = `## Why\n\nA.\n\n## What changed\n\n- Edits [a](${BLOB}/a.ts).\n\n  ![shot](https://example.com/a.png)\n\n## Verification\n\n- Ran it.\n\n## Blast Radius\n\n- ![shot](https://example.com/a.png)\n`
+    const md = `## Why\n\nA.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- Edits [a](${BLOB}/a.ts).\n\n  ![shot](https://example.com/a.png)\n\n## Verification\n\n- Ran it.\n\n## Blast Radius\n\n- ![shot](https://example.com/a.png)\n`
     expect(check(md)).toEqual([bare('Ran it.')])
   })
 

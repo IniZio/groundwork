@@ -6,7 +6,7 @@ import { checkProse } from './prose.js'
 const FIXTURES = resolve(import.meta.dir, '../../test/fixtures/pr-body')
 const baseline = (md: string, pr = true) =>
   checkProse(md, { pr }).filter((f) => f.reason.includes('baseline'))
-const body = (verification: string) => `## Why\n\nA.\n\n## What changed\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n\n## Blast Radius\n\n${verification}`
+const body = (verification: string) => `## Why\n\nA.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- Edits [a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts).\n\n## Blast Radius\n\n${verification}`
 
 describe('baseline check findings in a PR body', () => {
   test('the moor 956 body flags both baseline commands reported as passing', () => {

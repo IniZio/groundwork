@@ -7,7 +7,7 @@ const CAP = 'words; the limit is 200'
 const capFindings = (md: string, pr = true) => checkProse(md, { pr }).filter((f) => f.reason.includes(CAP))
 const FILE = '[a](https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/a.ts)'
 /** `## Why`, `One.`, `## What changed`, the bullet label `a`, `## Verification` (its image is free) and `## Blast Radius` make 8 words. */
-const withWords = (total: number, extra = '') => `## Why\n\nOne.\n\n## What changed\n\n- ${FILE}\n\n## Verification\n\n- ![run](https://example.com/run.png)\n\n## Blast Radius\n\n${filler(total - 8)}.\n${extra}`
+const withWords = (total: number, extra = '') => `## Why\n\nOne.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- ${FILE}\n\n## Verification\n\n- ![run](https://example.com/run.png)\n\n## Blast Radius\n\n${filler(total - 8)}.\n${extra}`
 const atCap = (extra: string) => withWords(200, `\n${extra}\n`)
 
 describe('PR body word cap', () => {
@@ -34,7 +34,7 @@ describe('PR body word cap', () => {
 
   test('a details block under a bullet does not count, and the bullet does', () => {
     expect(capFindings(atCap(`<details>\n\n${filler(300)}.\n\n</details>`))).toEqual([])
-    const nested = `## Why\n\nOne.\n\n## What changed\n\n- ${FILE} Two.\n\n  <details>\n\n  ${filler(300)}.\n\n  </details>\n`
+    const nested = `## Why\n\nOne.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- ${FILE} Two.\n\n  <details>\n\n  ${filler(300)}.\n\n  </details>\n`
     expect(capFindings(nested)).toEqual([])
     expect(capFindings(`${nested}\n${filler(195)}.\n`).map((f) => f.reason)).toEqual(['body has 201 words; the limit is 200'])
   })
@@ -45,8 +45,8 @@ describe('PR body word cap', () => {
 
   test('a long URL does not count and a link counts by its label', () => {
     const url = `https://example.com/${filler(300).replaceAll(' ', '/').replaceAll('.', '')}`
-    expect(capFindings(`## Why\n\nOne.\n\n## What changed\n\n- ${FILE}\n\n## Blast Radius\n\n${filler(191)}.\n\n[two words](${url})\n`)).toEqual([])
-    expect(capFindings(`## Why\n\nOne.\n\n## What changed\n\n- ${FILE}\n\n## Blast Radius\n\n${filler(191)}.\n\n[three whole words](${url})\n`).map((f) => f.reason)).toEqual(['body has 201 words; the limit is 200'])
+    expect(capFindings(`## Why\n\nOne.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- ${FILE}\n\n## Blast Radius\n\n${filler(191)}.\n\n[two words](${url})\n`)).toEqual([])
+    expect(capFindings(`## Why\n\nOne.\n\n## What changed\n\n<!-- no picture: one part changed -->\n\n- ${FILE}\n\n## Blast Radius\n\n${filler(191)}.\n\n[three whole words](${url})\n`).map((f) => f.reason)).toEqual(['body has 201 words; the limit is 200'])
   })
 
   test('fenced code and images do not count', () => {

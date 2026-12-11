@@ -140,6 +140,14 @@ describe("pr-body guard: marked comments", () => {
     expect(decide(enabled, `gh pr comment 940 --body-file ${join(dir, "u.md")}`, ENV).decision).toBe("deny");
   });
 
+  test("a marked file the same command overwrites is denied, because its text on disk is stale", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "hr-marked-")), "b.md");
+    writeFileSync(file, MARKED);
+    const r = decide(enabled, `echo proof > ${file}; gh pr comment 940 --body-file ${file}`, ENV);
+    expect(r.decision).toBe("deny");
+    expect(r.reason).toContain("in an earlier call");
+  });
+
   test("one unmarked comment in a command denies the whole command", () => {
     const cmd = `gh pr comment 1 --body '${MARKED}' && gh pr comment 2 --body proof`;
     expect(decide(enabled, cmd, ENV).decision).toBe("deny");

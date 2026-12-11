@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll } from "bun:test";
-import { copyFileSync, writeFileSync } from "node:fs";
+import { copyFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { makeRepo, runPluginHook } from "./commit-sandbox.js";
 
@@ -71,8 +71,11 @@ describe("pr-body guard", () => {
     expect(decide(enabled, `gh pr view 3 --body-file moor-956-dense.md`).decision).toBe("allow");
   });
 
-  test("an unreadable body file fails open", () => {
-    writeFileSync(join(enabled, "ok.txt"), "x");
-    expect(decide(enabled, "gh pr create --body-file missing.md").decision).toBe("allow");
+  test("a missing body file is denied with the file route and no prose finding", () => {
+    const r = decide(enabled, "gh pr create --body-file missing.md");
+    expect(r.decision).toBe("deny");
+    expect(r.reason).toContain("--body-file <file>");
+    expect(r.reason).not.toContain("breaks the pr-body prose rules");
+    expect(decide(disabled, "gh pr create --body-file missing.md").decision).toBe("allow");
   });
 });

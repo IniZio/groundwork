@@ -6,8 +6,8 @@ import type { Node } from "./tree-sitter.js";
 
 export type Parse = (source: string) => { rootNode: Node } | null;
 
-/** `nodes[0]` is the program. `nested` means the nodes index a re-parsed string, not the hook's command text. */
-export interface ProgramCall { cmd: Node; nodes: Node[]; cwd: string; source: string; nested: boolean }
+/** `nodes[0]` is the program. `nested` means the nodes index a re-parsed string, not the hook's command text. `written` holds the paths the command redirects or tees into before this call. */
+export interface ProgramCall { cmd: Node; nodes: Node[]; cwd: string; source: string; nested: boolean; written: ReadonlySet<string> }
 
 export function literal(node: Node): string | null {
   switch (node.type) {
@@ -61,6 +61,11 @@ function stringArgument(nodes: Node[], from: number, flag: string): Node | null 
 
 export function programCalls(program: "gh" | "git", root: Node, source: string, startCwd: string, parse: Parse): ProgramCall[] {
   const calls: ProgramCall[] = [];
+  const written = new Set<string>();
+  const addWritten = (dest: Node | null, cwd: string) => {
+    const file = dest ? literal(dest) : null;
+    if (file !== null) written.add(path.resolve(cwd, expandHome(file)));
+  };
 
   const walk = (tree: Node, text: string, startAt: string, nested: boolean): string => {
     let cwd = startAt;
@@ -68,8 +73,12 @@ export function programCalls(program: "gh" | "git", root: Node, source: string, 
       const parsed = parse(inner);
       return parsed ? walk(parsed.rootNode, inner, innerCwd, true) : innerCwd;
     };
-    for (const cmd of tree.descendantsOfType("command")) {
+    for (const cmd of tree.descendantsOfType(["command", "file_redirect"])) {
       if (!cmd) continue;
+      if (cmd.type === "file_redirect") {
+        if (/^\d*&?>/.test(cmd.text)) addWritten(cmd.childForFieldName("destination"), cwd);
+        continue;
+      }
       const nodes = [cmd.childForFieldName("name"), ...cmd.childrenForFieldName("argument")].filter((n): n is Node => n !== null);
       const word = (i: number) => (nodes[i] ? literal(nodes[i] as Node) : null);
       const cdAt = word(0) === "command" || word(0) === "builtin" ? 1 : 0;
@@ -84,10 +93,14 @@ export function programCalls(program: "gh" | "git", root: Node, source: string, 
           break;
         }
         if (name === "gh" || name === "git") {
-          if (name === program) calls.push({ cmd, nodes: nodes.slice(i), cwd, source: text, nested });
+          if (name === program) calls.push({ cmd, nodes: nodes.slice(i), cwd, source: text, nested, written: new Set(written) });
           break;
         }
         if (TREATS_ARGS_AS_DATA.has(name)) break;
+        if (name === "tee") {
+          for (const arg of nodes.slice(i + 1)) addWritten(arg, cwd);
+          break;
+        }
         const flag = STRING_FLAG.get(name);
         const inner = flag ? stringArgument(nodes, i + 1, flag) : null;
         if (inner) {

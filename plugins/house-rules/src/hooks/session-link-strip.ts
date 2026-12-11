@@ -70,7 +70,7 @@ function findSplices(root: Node, source: string, cwd: string, parse: Parse): Spl
       stripFile(ref.path);
       for (const b of writerHeredocs(root, ref.cwd, ref.path)) splices.push(splice(b.startIndex, b.text, stripSessionAttribution));
     }
-    else if (ref.kind === "json-file" || ref.kind === "json-stdin" || ref.nested) continue;
+    else if (ref.kind === "unreadable" || ref.kind === "json-file" || ref.kind === "json-stdin" || ref.nested) continue;
     else if (ref.kind === "inline") splices.push(...valueSplices(ref.value, ref.start, ref.text));
     else splices.push(splice(ref.heredoc.startIndex, ref.heredoc.text, stripSessionAttribution));
   }

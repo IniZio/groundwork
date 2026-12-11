@@ -4,16 +4,20 @@ import path from "node:path";
 import type { Node } from "./tree-sitter.js";
 import { expandHome, literal, programCalls, type Parse, type ProgramCall } from "./shell-calls.js";
 
-/** `nested` means the nodes index a re-parsed string, so their offsets do not map onto the hook's command text. A `json-*` ref holds a request payload whose `body` key is the PR body. */
+/** `nested` means the nodes index a re-parsed string, so their offsets do not map onto the hook's command text. A `json-*` ref holds a request payload whose `body` key is the PR body. `stale` means the same command writes the file first, and `unreadable` a body only the shell can produce. */
 export type BodyRef =
   | { kind: "inline"; cwd: string; value: Node; start: number; text: string; nested: boolean }
   | { kind: "stdin"; cwd: string; heredoc: Node; nested: boolean }
-  | { kind: "file"; cwd: string; path: string }
+  | { kind: "file"; cwd: string; path: string; stale: boolean }
   | { kind: "json-stdin"; cwd: string; heredoc: Node }
-  | { kind: "json-file"; cwd: string; path: string };
+  | { kind: "json-file"; cwd: string; path: string; stale: boolean }
+  | { kind: "unreadable"; cwd: string };
 
 export function stdinHeredoc(cmd: Node): Node | null {
-  const parent = cmd.parent;
+  let heredocOwner = cmd;
+  const endsListOrPipeline = ({ parent }: Node) => (parent?.type === "list" || parent?.type === "pipeline") && parent.lastNamedChild?.id === heredocOwner.id;
+  while (heredocOwner.parent && endsListOrPipeline(heredocOwner)) heredocOwner = heredocOwner.parent;
+  const parent = heredocOwner.parent;
   const redirects = parent?.type === "redirected_statement" ? parent.childrenForFieldName("redirect") : [];
   for (const r of [...cmd.childrenForFieldName("redirect"), ...redirects]) {
     if (r?.type !== "heredoc_redirect") continue;
@@ -22,17 +26,25 @@ export function stdinHeredoc(cmd: Node): Node | null {
   return null;
 }
 
-function fileOrStdin({ cmd, cwd, nested }: ProgramCall, value: string | undefined): BodyRef | null {
+function fileAt({ cwd, written }: ProgramCall, value: string) {
+  const file = path.resolve(cwd, expandHome(value));
+  return { cwd, path: file, stale: written.has(file) };
+}
+
+/** `value` is null when it holds an expansion, and undefined when tree-sitter dropped a `-` before a heredoc. */
+function fileOrStdin(call: ProgramCall, value: string | null | undefined): BodyRef {
+  const { cmd, cwd, nested } = call;
+  if (value === null) return { kind: "unreadable", cwd };
   if (value === undefined || value === "-") {
     const heredoc = stdinHeredoc(cmd);
-    return heredoc ? { kind: "stdin", cwd, heredoc, nested } : null;
+    return heredoc ? { kind: "stdin", cwd, heredoc, nested } : { kind: "unreadable", cwd };
   }
-  return { kind: "file", cwd, path: path.resolve(cwd, expandHome(value)) };
+  return { kind: "file", ...fileAt(call, value) };
 }
 
 function callBodies(call: ProgramCall, args: Node[]): BodyRef[] {
   const { cwd, nested } = call;
-  const refs: Array<BodyRef | null> = [];
+  const refs: BodyRef[] = [];
   for (let i = 0; i < args.length; i++) {
     const node = args[i] as Node;
     const word = literal(node);
@@ -43,13 +55,12 @@ function callBodies(call: ProgramCall, args: Node[]): BodyRef[] {
       refs.push({ kind: "inline", cwd, value: node, start: node.startIndex + 7, text: node.text.slice(7), nested });
     } else if (word === "--body-file" || word === "-F") {
       const value = args[++i];
-      const file = value ? literal(value) : undefined;
-      if (file !== null) refs.push(fileOrStdin(call, file));
-    } else if (word?.startsWith("--body-file=")) {
-      refs.push(fileOrStdin(call, word.slice("--body-file=".length)));
+      refs.push(fileOrStdin(call, value ? literal(value) : undefined));
+    } else if ((word ?? node.text).startsWith("--body-file=")) {
+      refs.push(fileOrStdin(call, word === null ? null : word.slice("--body-file=".length)));
     }
   }
-  return refs.filter((r): r is BodyRef => r !== null);
+  return refs;
 }
 
 const VALUE_FLAGS = new Set(["-X", "--method", "-f", "-F", "--field", "--raw-field", "--input", "-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "--cache", "-p", "--preview"]);
@@ -100,22 +111,23 @@ function apiBodies(call: ProgramCall, args: Node[]): BodyRef[] {
 /** The `body` of a `gh api` request: each body field, and the `--input` payload. */
 function payloadBodies(call: ProgramCall, api: ApiCall): BodyRef[] {
   const { cmd, cwd, nested } = call;
-  const refs: Array<BodyRef | null> = [];
+  const refs: BodyRef[] = [];
   for (const { node, readsFiles } of api.fields) {
     const m = BODY_FIELD.exec(node.text);
     if (!m) continue;
     const start = m[0].length;
     const text = node.text.slice(start, m[1] || m[2] ? -1 : undefined);
-    if (readsFiles && text.startsWith("@")) {
-      const value = literal(node)?.slice(m[0].replace(/["']/g, "").length + 1);
-      if (value !== undefined) refs.push(fileOrStdin(call, value));
+    if (readsFiles && /^["']?@/.test(text)) {
+      const field = literal(node);
+      refs.push(fileOrStdin(call, field === null ? null : field.slice(m[0].replace(/["']/g, "").length + 1)));
     } else refs.push({ kind: "inline", cwd, value: node, start: node.startIndex + start, text, nested });
   }
   if (api.input === "-") {
     const heredoc = stdinHeredoc(cmd);
-    if (heredoc) refs.push({ kind: "json-stdin", cwd, heredoc });
-  } else if (api.input !== null) refs.push({ kind: "json-file", cwd, path: path.resolve(cwd, expandHome(api.input)) });
-  return refs.filter((r): r is BodyRef => r !== null);
+    refs.push(heredoc ? { kind: "json-stdin", cwd, heredoc } : { kind: "unreadable", cwd });
+  } else if (api.input !== null) refs.push({ kind: "json-file", ...fileAt(call, api.input) });
+  else if (api.hasInput) refs.push({ kind: "unreadable", cwd });
+  return refs;
 }
 
 export function findPrBodies(root: Node, source: string, startCwd: string, parse: Parse): BodyRef[] {

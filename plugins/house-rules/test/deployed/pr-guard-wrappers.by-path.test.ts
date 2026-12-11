@@ -246,6 +246,15 @@ describe("session link strip through wrappers, by path", () => {
     expect(command).toEndWith(`" --draft`);
   });
 
+  it("rewrites a heredoc body after cd and skips a body it cannot read", async () => {
+    const repo = makeRepo();
+    const r = await spawnHook("session-link-strip.ts", `cd . && gh pr create --body-file - <<'EOF'\nOne fact.\n\n${TRAILER}\nEOF`, repo);
+    expect(updated(r.stdout)).toBe("cd . && gh pr create --body-file - <<'EOF'\nOne fact.\nEOF");
+    const piped = await spawnHook("session-link-strip.ts", `echo '${TRAILER}' | gh pr create --body-file -`, repo);
+    expect(piped.exit).toBe(0);
+    expect(piped.stdout).toBe("");
+  });
+
   it("leaves a body inside a re-parsed string untouched, because its offsets are not the command's", async () => {
     const repo = makeRepo();
     const r = await spawnHook("session-link-strip.ts", `bash -c 'gh pr create --body "One fact.\n\n${TRAILER}"'`, repo);

@@ -27,6 +27,12 @@ describe("pr-body without Bun.markdown", () => {
     expect(out.additionalContext).toBe(NOTICE);
   });
 
+  test("the guard gives the notice, not a deny, for a body it cannot read", async () => {
+    const out = JSON.parse((await check(payload('gh pr create --body "$F"'), NO_MARKDOWN)).stdout).hookSpecificOutput;
+    expect(out.permissionDecision).toBeUndefined();
+    expect(out.additionalContext).toBe(NOTICE);
+  });
+
   test("the guard still denies the same body when Bun.markdown exists", async () => {
     const r = await check(payload("gh pr create --body-file dense.md"));
     expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe("deny");

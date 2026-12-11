@@ -4,7 +4,7 @@
 
 ## What changed
 
-<!-- no picture: one part changed -->
+![how the changed parts relate](https://example.com/change.png)
 
 - The controller follows `runs/<id>.log` and sends new bytes as the existing bytes frame. See [`follow.rs`](https://github.com/IniZio/moor/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/crates/moor/src/ops/run/follow.rs#L23-L64).
 - The client holds one frame at a time, so memory stays flat for any output size. See [`client.rs`](https://github.com/IniZio/moor/blob/6406f6368908bd787d57cfaeaf95635c97149ae0/crates/moor/src/client.rs#L246-L259).

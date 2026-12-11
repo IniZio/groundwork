@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "bun:test";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { makeRepo } from "../hooks/commit-sandbox.js";
 
@@ -42,6 +43,18 @@ describe("pr-body guard enforces Verification evidence, by path", () => {
       expect(r.exit).toBe(0);
       expect(r.stdout).toBe("");
     }
+  });
+
+  it("gh pr create for three changed pages proved with words only is denied, and the text offers no way out", async () => {
+    const r = await spawnGuard(create(readFileSync(path.join(REPO, "test/fixtures/pr-body/ui-change-words-only.md"), "utf8")), repo);
+    const reason = r.output?.permissionDecisionReason ?? "";
+    expect(r.exit).toBe(0);
+    expect(r.output?.permissionDecision).toBe("deny");
+    expect(reason).toContain("this section links 3");
+    expect(reason).toContain("web/admin/order/orderDetail.jsp");
+    expect(reason).toContain("before and after screenshot");
+    expect(reason).not.toContain("no picture:");
+    expect(reason).not.toMatch(/not run/i);
   });
 
   it("gh pr create with no Verification heading is denied and names the heading", async () => {

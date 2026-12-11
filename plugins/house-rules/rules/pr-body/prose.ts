@@ -245,15 +245,30 @@ function hasEvidence(b: Bullet): boolean {
   );
 }
 
-const NO_PICTURE = /<!--\s*no picture:\s*[^\s-][^]*?-->/i;
+const PICTURE_HOWTO = "with Projections (groundwork newman-mode, references/pr-picture.md) and put the image above the bullets";
 export const PICTURE_MISSING =
-  "What changed shows no picture; draw how the changed parts relate with Projections (groundwork newman-mode, references/pr-picture.md) and put the image above the bullets, or add <!-- no picture: <reason> --> when one part changed and its relations stayed the same";
+  `What changed shows no diagram of how the changed parts relate; draw it ${PICTURE_HOWTO}. It is not a screenshot, so a change with no screen needs one too`;
+const NO_PICTURE = /<!--\s*no picture:\s*([^\s-][^]*?)\s*-->/i;
+const FETCH_FAILED = "projections could not be fetched";
+/** Brackets in the path are matched in pairs because a route folder such as `(admin)` or `[id]` holds them and a markdown link ends at a lone one. */
+const SHA_BLOB_FILE = /https?:\/\/github\.com\/([^/\s)]+\/[^/\s)]+)\/blob\/[0-9a-f]{7,40}\/((?:\([^\s()]*\)|\[[^\s[\]]*\]|[^\s()[\]<>"'`?#])+)/gi;
 
-/** `## What changed` shows an image or says why not in a comment only an editor of the body sees. A Mermaid fence is not a picture, so every PR uses the same renderer. */
+/** Commit-pinned files linked in `text`, once per repo and path, in order. */
+function linkedFiles(text: string): string[] {
+  const files = new Map([...text.matchAll(SHA_BLOB_FILE)].map(([, repo, path = ""]) => [`${repo}/${path}`, path]));
+  return [...files.values()];
+}
+
+/** `## What changed` shows an image. A comment only an editor of the body sees excuses one changed file, or any number when the renderer could not be fetched. A Mermaid fence is not a picture, so every PR uses the same renderer. */
 function pictureFindings(markdown: string): Finding[] {
   const { seen, text } = topLevelBullets(markdown, "what changed");
-  if (!seen || IMAGE.test(text) || MEDIA_TAG.test(text) || NO_PICTURE.test(text)) return [];
-  return [{ quote: "## What changed", reason: PICTURE_MISSING }];
+  if (!seen || IMAGE.test(text) || MEDIA_TAG.test(text)) return [];
+  const quote = "## What changed";
+  const excuse = NO_PICTURE.exec(text)?.[1];
+  if (excuse === undefined) return [{ quote, reason: PICTURE_MISSING }];
+  const count = linkedFiles(text).length;
+  if (count <= 1 || excuse === FETCH_FAILED) return [];
+  return [{ quote, reason: `the no-picture comment covers one changed file, and this section links ${count}; draw the diagram of how they relate ${PICTURE_HOWTO}` }];
 }
 
 /** An explicit gap starts with "Not run" and gives a reason in more words. */
@@ -268,6 +283,19 @@ function verificationFindings(markdown: string): Finding[] {
   if (!seen) return [];
   if (bullets.length === 0) return [{ quote: "## Verification", reason: "section has 0 bullets; it needs at least 1" }];
   return bullets.filter((b) => !hasEvidence(b) && !isGap(b)).map((b) => ({ quote: b.first, reason: NO_EVIDENCE }));
+}
+
+const UI_FILE = /\.(?:jspf?|[tj]sx|vue|svelte|astro|html?|s?css|sass|less|erb|ejs|hbs|twig|cshtml|templ|blade\.php)$/i;
+const UI_TEST_FILE = /\.(?:test|spec|stories)\.[^/]+$/i;
+const RAW_BLOB = /github\.com\/[^\s)]+\/blob\/[^\s)]*[?&]raw=true\b/i;
+
+/** A changed screen is shown in `## Verification`, because text output can't show a reviewer how it looks. */
+function uiEvidenceFindings(markdown: string): Finding[] {
+  const { text, bullets } = topLevelBullets(markdown, "verification");
+  if (bullets.every(isGap) || IMAGE.test(text) || MEDIA_TAG.test(text) || RAW_BLOB.test(text)) return [];
+  const file = linkedFiles(topLevelBullets(markdown, "what changed").text).find((f) => UI_FILE.test(f) && !UI_TEST_FILE.test(f));
+  if (file === undefined) return [];
+  return [{ quote: "## Verification", reason: `What changed links the UI file ${file} and Verification does not show the screen; attach a before and after screenshot or a video with gh --attach, because text output or a run link is not enough` }];
 }
 
 /** Counts what a reader sees on the open page, so fenced code, images, link URLs and `<details>` content are free. A code span counts as one word. */
@@ -291,7 +319,7 @@ export function checkProse(markdown: string, opts: ProseOptions): Finding[] {
     for (const sentence of sentences(unit.text)) findings.push(...sentenceFindings(sentence, opts.pr));
   }
   findings.push(...blobFindings(parsed.units.filter((u) => u.kind === "prose").map((u) => restore(u.text)), parsed.hrefs));
-  if (opts.pr) findings.push(...headingFindings(parsed.units), ...sectionFindings(parsed.units), ...bulletLinkFindings(markdown), ...pictureFindings(markdown), ...verificationFindings(markdown), ...wordCapFindings(parsed.units));
+  if (opts.pr) findings.push(...headingFindings(parsed.units), ...sectionFindings(parsed.units), ...bulletLinkFindings(markdown), ...pictureFindings(markdown), ...verificationFindings(markdown), ...uiEvidenceFindings(markdown), ...wordCapFindings(parsed.units));
 
   const seen = new Set<string>();
   return findings.filter((f) => {

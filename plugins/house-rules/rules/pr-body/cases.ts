@@ -9,6 +9,7 @@ import { PICTURE_MISSING } from './prose.js';
 
 const BLOB = 'https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0';
 const CHANGED = `## What changed\n\n![how the parts relate](https://example.com/change.png)\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).`;
+const UI_CHANGED = `## What changed\n\n![how the parts relate](https://example.com/change.png)\n\n- Edits [\`page.tsx\`](${BLOB}/web/page.tsx#L1).`;
 const VERIFIED = '## Verification\n\n- ![the run](https://example.com/run.png)';
 const REST = CHANGED + '\n\n' + VERIFIED;
 
@@ -17,6 +18,10 @@ export const cases: RuleCases = {
     {
       why: 'a What changed section that says why it has no picture',
       code: `## Why\n\nOne fact.\n\n## What changed\n\n<!-- no picture: one function changed and its callers stayed the same -->\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).\n\n${VERIFIED}`,
+    },
+    {
+      why: 'a UI file proved with a screenshot',
+      code: `## Why\n\nOne fact.\n\n${UI_CHANGED}\n\n${VERIFIED}`,
     },
     {
       why: 'short sentences with one fact each',
@@ -52,6 +57,16 @@ export const cases: RuleCases = {
       why: 'a What changed section with fenced code and no picture',
       code: `## Why\n\nOne fact.\n\n## What changed\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).\n\n  \`\`\`mermaid\n  flowchart LR\n  a --> b\n  \`\`\`\n\n${VERIFIED}`,
       findings: [{ ruleId: 'pr-body', message: PICTURE_MISSING }],
+    },
+    {
+      why: 'a no picture comment on two changed files',
+      code: `## Why\n\nOne fact.\n\n## What changed\n\n<!-- no picture: no screen changes -->\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1) and [\`b.ts\`](${BLOB}/b.ts#L1).\n\n${VERIFIED}`,
+      findings: [{ ruleId: 'pr-body', message: 'the no-picture comment covers one changed file, and this section links 2; draw the diagram of how they relate with Projections (groundwork newman-mode, references/pr-picture.md) and put the image above the bullets' }],
+    },
+    {
+      why: 'a UI file proved with text output only',
+      code: `## Why\n\nOne fact.\n\n${UI_CHANGED}\n\n## Verification\n\n- Output of the run.\n\n  \`\`\`\n  before 1.23\n  after  1.234\n  \`\`\``,
+      findings: [{ ruleId: 'pr-body', message: 'What changed links the UI file web/page.tsx and Verification does not show the screen; attach a before and after screenshot or a video with gh --attach, because text output or a run link is not enough' }],
     },
     {
       why: 'a Scope heading',

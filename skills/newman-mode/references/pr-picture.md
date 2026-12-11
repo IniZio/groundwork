@@ -1,6 +1,6 @@
 # The picture in a PR body
 
-Every `## What changed` opens with a picture of how the changed parts relate, so a reviewer sees the shape before the details. A fenced block shows one surface and does not replace it. Draw it with Projections, the only renderer, so every PR looks the same. Put it above the bullets and attach it like any other image. Images are free under the word limit.
+Every `## What changed` opens with a picture of how the changed parts relate, so a reviewer sees the shape before the details. The picture is a diagram, not a screenshot. "No screen changes" is no reason to skip it, and a screenshot under `## Verification` does not replace it. A fenced block shows one surface and does not replace it. Draw it with Projections, the only renderer, so every PR looks the same. Put it above the bullets and attach it like any other image. Images are free under the word limit.
 
 `<newman-mode>` is the folder that holds this skill's `SKILL.md`. Nothing needs installing. The scripts fetch the pinned CLI on first use and check it, so call them and never a `projections` from the PATH.
 
@@ -8,7 +8,7 @@ Every `## What changed` opens with a picture of how the changed parts relate, so
 | --- | --- |
 | A surface an extractor reads, such as an OpenAPI file, a database schema, routes or CI jobs | `bun <newman-mode>/scripts/projections.ts compare` |
 | Calls or data flow between parts, or a language with no extractor | `bun <newman-mode>/scripts/pr-diagram.ts` |
-| One part, and its relations stayed the same | No picture. Put `<!-- no picture: <reason> -->` under the heading. Reviewers don't see it |
+| One file, and its relations stayed the same | No picture. Put `<!-- no picture: <reason> -->` under the heading. Reviewers don't see it. The `pr-body` rule refuses it when the bullets link two or more files |
 
 ## From an extractor
 
@@ -42,6 +42,7 @@ Write the boxes and arrows in one file, then run `bun <newman-mode>/scripts/pr-d
 ```
 
 - Every arrow needs `at`, the line that makes the relation. The script refuses a `calls` arrow whose line does not name the target, and prints every line it read. Read that list: for other kinds only you can tell whether the line fits.
+- Parts that don't touch each other need no arrows. Pass `"arrows": []`, one box per changed part, with the old and new behaviour in `lines`.
 - A modified box shows each `lines` entry struck through, then new. An added box shows only its label, so put the signature there.
 - Draw the changed parts and only the neighbours they touch, about 10 boxes at most. A larger set collapses into one box that says how many.
 

@@ -34,6 +34,7 @@ The PR body is the only place for proof and updates. After a live check, a fix r
 
 When a reviewer would judge a result by looking at it, show the result. A sentence that describes it is not enough. This covers UI changes, generated output, and any sample or throwaway run the claim rests on.
 
+- A changed page, template, component or stylesheet needs a screenshot or video, even when only a number or a label differs. Quoting the page's text in a fence is not enough: the reviewer wants to see the page. If you ran the app to read the value, take the screenshot in that same run. The `pr-body` rule denies such a body without an image, unless every bullet is `Not run.`
 - Image or video (png, jpg, gif, webp, svg, mp4, mov, webm): reference it under its `## Verification` bullet as `![what it shows](./file.png)`, in the open and not folded, and pass `--attach ./file.png` to `gh pr create` or `gh pr edit`. gh 2.99 or newer uploads it and rewrites the reference. Run gh from the folder the reference is relative to. Otherwise the local reference stays broken and the image lands at the end of the body.
 - Text output, such as a response or a log excerpt: fence the few lines that prove the claim under the bullet. Put a longer run in a `<details>` block.
 - Interactive output, such as a Storybook or an HTML report: attach a screenshot or a video of it. Add a hosted link only if a reviewer can open it, and check that first. Agent artifact pages start private.
@@ -93,7 +94,7 @@ A reviewer judges the result here without running anything. Each bullet is one r
 
 - Say what you did as a user or caller, then what you saw. Name the environment, such as a local stack, a pilot project or nightly.
 - Put the evidence under the bullet. That is a screenshot or video, the output in a fence, or a link to a run the reviewer can open. The rule denies a bullet without one. A link to source code is not evidence.
-- For a fix, show the failure on the base and the same steps passing on the head. For a UI change, show the before and after pair.
+- For a fix, show the failure on the base and the same steps passing on the head. For a UI change, attach the before and after screenshot pair, or a video when the change is a motion or a flow.
 - Cover each behaviour under `## What changed`, the risky one first.
 - State a gap in its own bullet that starts with `Not run.` and gives the reason. A change with no runtime effect has only that bullet.
 - "Proven by one real run" with nothing under it is a claim. Never write it.

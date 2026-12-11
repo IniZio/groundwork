@@ -4,7 +4,7 @@ Read this file to the end before you write. For a PR body, read [`pr-picture.md`
 
 Applies to PR bodies, `doc/`, READMEs and commit messages. Write from the reviewer's view of the repo at the PR base, never from the dev journal.
 
-The house-rules `pr-body` rule enforces the sentence, link and heading rules below. It also checks the headings, the file links, the evidence under `## Verification` and the word limits. In a repo that enables it, `gh pr create`, `gh pr edit`, `gh api` PR writes and top-level PR comments are denied until the body passes, behind a wrapper such as `timeout` too. Run `bun <house-rules>/src/cli/main.ts prose <file> --pr` on a draft before you open the PR.
+The house-rules `pr-body` rule enforces the sentence, link and heading rules below. It also checks the headings, the file links, the evidence under `## Verification` and the word limits. In a repo that enables it, `gh pr create`, `gh pr edit`, `gh api` PR writes and top-level PR comments are denied until the body passes, behind a wrapper such as `timeout` too. Run `bun <house-rules>/src/cli/main.ts prose <file> --pr` on a draft before you open the PR. Write the body to a file in one call and pass it with `--body-file <file>` in a later call. The rule denies a body it cannot read before the command runs, such as `--body "$(cat f)"`, a pipe, or a file the same command writes.
 
 ## Sentences
 

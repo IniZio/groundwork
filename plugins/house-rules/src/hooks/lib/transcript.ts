@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { hasBlocks, isEntry } from "./generated/transcript-validators.mjs";
 import type { RawBlock } from "./transcript-schemas.js";
 
@@ -70,13 +70,49 @@ export function parseTranscript(raw: string): TranscriptEntry[] {
   return entries;
 }
 
+const CHUNK_BYTES = 1 << 20;
+
+/**
+ * Entries of a transcript file in order, read in fixed-size chunks so memory stays bounded by the
+ * longest line instead of the whole file. Lines split on the 0x0A byte before decoding, so a
+ * multi-byte character straddling two chunks is decoded whole. Throws when the file cannot be opened.
+ */
+export function* transcriptEntries(transcriptPath: string): Generator<TranscriptEntry> {
+  const fd = openSync(transcriptPath, "r");
+  try {
+    const chunk = Buffer.allocUnsafe(CHUNK_BYTES);
+    let carry: Buffer[] = [];
+    const emit = (tail: Buffer): TranscriptEntry | null => {
+      const line = carry.length ? Buffer.concat([...carry, tail]) : tail;
+      carry = [];
+      return parseTranscriptLine(line.toString("utf8"));
+    };
+    for (;;) {
+      const n = readSync(fd, chunk, 0, CHUNK_BYTES, null);
+      if (n === 0) break;
+      let start = 0;
+      for (let nl = chunk.indexOf(0x0a); nl !== -1 && nl < n; nl = chunk.indexOf(0x0a, start)) {
+        const entry = emit(chunk.subarray(start, nl));
+        if (entry) yield entry;
+        start = nl + 1;
+        if (start >= n) break;
+      }
+      if (start < n) carry.push(Buffer.from(chunk.subarray(start, n)));
+    }
+    if (carry.length) {
+      const entry = emit(Buffer.alloc(0));
+      if (entry) yield entry;
+    }
+  } finally { closeSync(fd); }
+}
+
 /** Entries of a transcript file; null when the file cannot be read. */
 export function readTranscript(transcriptPath: string): TranscriptEntry[] | null {
   try {
     const { size, mtimeMs } = statSync(transcriptPath);
     const hit = parsedByPath.get(transcriptPath);
     if (hit && hit.size === size && hit.mtimeMs === mtimeMs) return hit.entries;
-    const entries = parseTranscript(readFileSync(transcriptPath, "utf8"));
+    const entries = [...transcriptEntries(transcriptPath)];
     parsedByPath.set(transcriptPath, { size, mtimeMs, entries });
     return entries;
   } catch { return null; }

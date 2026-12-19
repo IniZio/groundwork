@@ -3,7 +3,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import { randomUUID } from "node:crypto";
-import { parseTranscript, readTranscript } from "./transcript.js";
+import { readTranscript, transcriptEntries, type TranscriptEntry } from "./transcript.js";
 import { dirRoot } from "./repo-root.js";
 
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -15,7 +15,10 @@ function parseTs(s: string | null): number {
 }
 
 function firstTimestamp(transcriptPath: string): string | null {
-  return readTranscript(transcriptPath)?.find((e) => e.timestamp)?.timestamp ?? null;
+  try {
+    for (const entry of transcriptEntries(transcriptPath)) if (entry.timestamp) return entry.timestamp;
+  } catch { }
+  return null;
 }
 
 export function sessionBase(transcriptPath: string, repo: string): string {
@@ -136,10 +139,10 @@ function cdTargets(cmd: string, cwd: string): string[] {
   return dirs;
 }
 
-function scanTranscript(raw: string): AgentTouches {
+function scanTranscript(entries: Iterable<TranscriptEntry>): AgentTouches {
   const touches: AgentTouches = { edited: new Set(), parsed: new Set(), windows: [], dirs: new Set(), commands: [] };
   const pending = new Map<string, { dirs: string[]; start: number }>();
-  for (const entry of parseTranscript(raw)) {
+  for (const entry of entries) {
     for (const blk of entry.blocks) {
       if (entry.type === "user" && blk.kind === "tool_result") {
         const open = blk.toolUseId ? pending.get(blk.toolUseId) : undefined;
@@ -315,7 +318,8 @@ export interface WorkScope {
 }
 
 function readTouches(tp: string): AgentTouches | null {
-  try { return scanTranscript(readFileSync(tp, "utf8")); } catch { return null; }
+  const entries = readTranscript(tp);
+  return entries ? scanTranscript(entries) : null;
 }
 
 function subagentTranscripts(dir: string): string[] {

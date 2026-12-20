@@ -18,7 +18,7 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
 | Creating a Rust or Go project, or setting up its lint, format or CI | `playbooks/<lang>-project.md` |
 | A PR merged, disk above 80%, or asked to clean up worktrees | `playbooks/worktree-cleanup.md` |
 | A network call, fetch or push is slow | `playbooks/slow-network.md` |
-| A merge wave landed, or a hand-back shows a check or wait over 2 minutes | the `groundwork:reflect-project` skill |
+| A merge wave landed, a check or wait passes 2 minutes, or the user says work is slow | the `groundwork:reflect-project` skill |
 
 ## Questions and replies
 

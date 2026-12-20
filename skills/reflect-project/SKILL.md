@@ -1,11 +1,11 @@
 ---
 name: reflect-project
-description: Find what slowed agents down in this project (slow builds, tests that run red, waits inside workers) and fix the worst of it in the project's own files. Use after a merge wave, when a worker hand-back shows a check or wait over 2 minutes, when work in a repo feels slow or will not fan out, or for /reflect-project, "reflect on this project", "what slowed us down".
+description: Find what slowed work down in this project (slow builds, tests that run red, slow or flaky CI, waits on a person) and fix the worst of it in the project's own files. Use without being asked after a merge wave, when a check or wait passes 2 minutes in a worker or 10 minutes on CI or a person, when a check is rerun, when work will not fan out, when the user says "slow", "still waiting", "retro" or "velocity", or for /reflect-project.
 ---
 
 # Reflect on the project
 
-This skill improves the project you are working in. It never edits a skill. Send a learning about how agents should work to the groundwork session, or tell the user to run `/reflect-newman-mode`.
+This skill improves the project you are working in. It keeps no log. A fix's baseline lives in its PR body, and a habit lives in a skill. It never edits a skill itself: a pick of kind Habit goes through [reflect-newman-mode](../reflect-newman-mode/SKILL.md).
 
 Run it at most once per merge wave, and once per day without one, unless the user asks. Dispatch at most two fix workers per run. The fixes compete with feature work for the same host.
 
@@ -17,7 +17,15 @@ Run the script in this skill's folder against the main checkout, not a worktree:
 python3 -I <this skill's folder>/scripts/slow_commands.py --days 3 "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 ```
 
-It reads the project's Claude Code transcripts and ranks shell commands by the agent wall time they cost. Read the `subagents:` line first. When it shows shell commands under 20% of subagent work time, say so and stop. The time is going somewhere this skill cannot see.
+It reads the project's Claude Code transcripts and ranks shell commands by the agent wall time they cost. Read the `subagents:` line first. When it shows shell commands under 20% of subagent work time, say so and pick from the PR path only.
+
+When the project has a GitHub remote, run the PR path too. It only reads, through `gh`:
+
+```
+python3 -I <this skill's folder>/scripts/pr_timeline.py --limit 15
+```
+
+It prints, per merged PR, the minutes from opened to merged, the CI attempts on its head commit and the slowest CI job, then a summary.
 
 The output has three tables. The family table sums the command rows that share a program, so a family and its commands are the same minutes. The command table has one row per command. The last table lists tests that failed for three or more agents, one row per test module.
 
@@ -33,8 +41,12 @@ Take a row only when it passes one of these tests. Each test names the table it 
 | 20 or more runs and `red %` of 50 or more | Command | Check that fails late |
 | A median of 30 seconds or more, run by 10 or more agents | Command | Fixed cost per agent |
 | 20 or more runs, a median of 5 seconds or more and a p90 above three times the median | Command | Contention or a cold start |
+| `median_slowest_job_min` of 10 or more | PR path | Slow gate |
+| `prs_with_rerun` at a fifth of the PRs or more | PR path | Flaky gate |
+| A PR that waited over 60 minutes with CI green on the first attempt | PR path | Habit |
+| An item that needed a second worker, or work that was done twice | This session | Habit |
 
-State the ceiling for each pick. It is the row's `% sub` value, or `% lead` for a wait in the lead, and the fix can save no more than that. Drop a pick under 2%. A broken test has no ceiling in the table, so state its agent and red-run counts.
+State the ceiling for each pick. It is the row's `% sub` value, or `% lead` for a wait in the lead, and the fix can save no more than that. Drop a pick under 2%. A broken test has no ceiling in the table, so state its agent and red-run counts. A PR path or session pick states the minutes it cost. Take at most one Habit, the one that cost the most.
 
 A row with a high `cut` count ran longer than its time shows. A timeout stopped those runs, or the harness moved them to the background.
 
@@ -52,6 +64,9 @@ Read a few of the real commands and their output in the transcripts before you c
 | Check that fails late | Read what the red runs printed first. Compile errors want a cheaper check that fails first, such as a type check or a compile-only target before the tests. Real test failures want a narrower test target. Add either as a named target in the Makefile or task runner. |
 | Fixed cost per agent | A cache or warm state shared across worktrees, a narrower target, or a step that runs once per wave instead of once per worker. |
 | Contention or a cold start | Fewer concurrent builds on the host, a shared build cache, or a pre-warmed copy for new worktrees. |
+| Slow gate | Shard, cache or parallelise the job in the CI config. Or stop blocking merges on it and watch it after merge, said out loud in the PR. Never drop a check silently or weaken an assertion. |
+| Flaky gate | Read the failed attempts, name the test, and fix it. |
+| Habit | Not a project fix. Write the rule as one sentence with the minutes it cost, apply it for the rest of this session, and follow [reflect-newman-mode](../reflect-newman-mode/SKILL.md) from "One learning". Never write it to a log or a memory file. |
 
 Put the fix where humans get it too: the Makefile, a script, CI config or the build config. Add a line to the project's `CLAUDE.md` or `AGENTS.md` only when the fix is a choice of command that no tool can make for the agent. A fix that needs a decision, a new dependency or a change to shared infrastructure goes to the user as a question with a recommendation.
 
@@ -59,10 +74,10 @@ Dispatch the two largest fixes that need a worker, each as its own worker with t
 
 ## 4. Prove
 
-Each fix reports the command's time before and after, from the same cold state on the same host, with the run count. A fix that changes what agents run is proved by this script's next run, so record the row (minutes, runs, median, red share) in the PR body as the baseline.
+Each fix reports the command's time before and after, from the same cold state on the same host, with the run count. A fix that changes what agents run is proved by this script's next run, so record the row (minutes, runs, median, red share) or the PR path summary in the PR body as the baseline.
 
 ## Reply
 
 - The `subagents:` and `leads:` lines and the picked rows, each with its ceiling.
-- Each fix: dispatched, applied to briefs, or asked as a question.
+- Each fix: dispatched, applied to briefs, asked as a question, or sent to reflect-newman-mode.
 - Rows that passed a test and were left for the next run.

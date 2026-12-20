@@ -12,8 +12,8 @@ flowchart LR
 ```
 
 - **newman-mode** covers how to ask questions, when to act without asking, design defaults, verification, briefing subagents and the stacked-PR process. It overrides poteto-mode where they conflict.
-- **reflect-newman-mode** runs pstack's reflect over a session and turns the approved learnings into edits to newman-mode in the groundwork checkout.
-- **reflect-project** ranks a project's shell commands by the agent time they cost. It then fixes the worst waits, late-failing checks and per-agent fixed costs in the project's own files. The agent may start it on its own.
+- **reflect-newman-mode** turns approved learnings from a session into edits to the skills in the groundwork checkout. Each addition names the text it replaces. Its prune pass cuts rules that a hook enforces, that repeat, or whose reason no longer holds. A test caps the size of each skill file.
+- **reflect-project** ranks a project's shell commands by the agent time they cost. It reads merged PRs for slow or flaky CI and waits on a person. It then fixes the worst of it in the project's own files. A working habit goes to reflect-newman-mode as one proposed edit. It keeps no log. The agent may start it on its own.
 - **pstack** provides the playbooks: poteto-mode, swarm, pause, orchestrate and the principle skills.
 - **house-rules** blocks commits that break the commit-message preset and edits that add more than 5 comment lines per 100 new lines.
 - **Agents** put cheaper models on cheaper work. `worker` is a copy of pstack's poteto-agent with a 150-turn runaway cap. It stops at the brief's stop rules (three failed tries, 15 minutes without a green check). The caller escalates the receipt to a fresh, stronger agent. The lead cuts work into file-disjoint shards and dispatches one `worker` per shard in one message. `git` and `tracker` (Haiku) run git and issue-tracker operations whose inputs are already decided.

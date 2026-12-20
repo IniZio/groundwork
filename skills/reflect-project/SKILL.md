@@ -65,7 +65,7 @@ Read a few of the real commands and their output in the transcripts before you c
 | Fixed cost per agent | A cache or warm state shared across worktrees, a narrower target, or a step that runs once per wave instead of once per worker. |
 | Contention or a cold start | Fewer concurrent builds on the host, a shared build cache, or a pre-warmed copy for new worktrees. |
 | Slow gate | Shard, cache or parallelise the job in the CI config. Or stop blocking merges on it and watch it after merge, said out loud in the PR. Never drop a check silently or weaken an assertion. |
-| Flaky gate | Read the failed attempts, name the test, and fix it. |
+| Flaky gate | Dispatch a cause worker the hour a rerun is spent. Make CI keep a failed attempt's logs and images first, so the cause is read, not rerun. Name the test and fix it. |
 | Habit | Not a project fix. Write the rule as one sentence with the minutes it cost, apply it for the rest of this session, and follow [reflect-newman-mode](../reflect-newman-mode/SKILL.md) from "One learning". Never write it to a log or a memory file. |
 
 Put the fix where humans get it too: the Makefile, a script, CI config or the build config. Add a line to the project's `CLAUDE.md` or `AGENTS.md` only when the fix is a choice of command that no tool can make for the agent. A fix that needs a decision, a new dependency or a change to shared infrastructure goes to the user as a question with a recommendation.

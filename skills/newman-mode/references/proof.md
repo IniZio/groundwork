@@ -9,6 +9,7 @@ A check is evidence only if it could have failed. These rules bind your own quic
 - Before calling a failure pre-existing, reproduce it on main.
 - One failure in a mostly green test is a bug until a load loop (about 200 runs under contention) passes clean.
 - A timing claim counts only when before and after start from the same cold state on the same host, with caches and host tools stripped from PATH and HOME. State the environment with the number.
+- A test asserts a duration or curve from the value the code set (an animation's computed timing, a timer's delay), never from wall-clock samples such as painted frames, which read short under host load and in slow engines.
 - A false approval costs far more than a false send-back. When in doubt, send it back with a `file:line` citation you produced.
 - Keep QA and approval separate. QA produces evidence. A different agent, or you, decides.
 - QA reports one row per acceptance criterion: `[PASS|FAIL] <id>: evidence=<link> replay=<saved flow>`. Evidence is a video, trace or screenshot pair, kept where the reviewer can open it (see "Show the proof" in `human-prose.md`). QA replays a saved flow before exploring and saves each new flow. The rows that CI does not show become the PR's `## Verification` bullets, with the evidence itself under each. A failed or skipped row goes in too, never dropped.

@@ -56,7 +56,7 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
 
 ## Code
 
-- Follow the Oursky handbook (handbook skills) for scaffolding, lint, format, commit style and setup scripts. Commits use conventional commits, imperative, at most 72 characters, no process words.
+- Follow the Oursky handbook (handbook skills) for scaffolding, lint, format, commit style and setup scripts. No process words in a commit subject.
 - At most 5 new comment lines per 100 added lines. A comment says why, never what. Accept automated comment trims and never restore them.
 - Never expect a human to read agent files (plans, scratchpad, handoff notes). Put the content in the reply. Committed files never link into agent files.
 
@@ -65,6 +65,7 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
 - "Done" means it ran for real. Verify on a real sandbox or a safe pilot project, not only unit tests. Build a small tool (CLI, web page) if that lets you test it yourself. Test plugins and hooks as a user installs them, in a clean HOME.
 - Write tests and acceptance criteria before code. Never edit a criterion or a test to match what was delivered.
 - Test suites finish in under 10 minutes. A slower suite is a bug to fix, not a run to wait out. Prefer a local driver or a mock provider in CI.
+- A live proof loop over 10 minutes a round is the same bug: iterate inside the kept environment (a message to the running task) before another fresh run; in moor a fresh run a fix cost 55 min to 3 h 17 min where a message took 25 s to 11 min to a confirmed fix.
 - Time-box work. A struggling agent gets 15 minutes without progress, QA gets 30. Then stop and report, or hand the task to a stronger model.
 - Confirm resource cleanup (boxes, VMs, worktrees) on success, failure and cancel.
 - Tests that send signals, delete files or touch host state run isolated (a user and pid namespace or a VM), including mutation loops. Review the test's teardown, not only the product code. A green run outside isolation is weak evidence. Never shell out to `kill` with a negative pid: procps reads `-1456` as `kill(-1)`. Use the syscall.
@@ -80,7 +81,7 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
 ## Subagents and sessions
 
 - You are the coordinator. Delegate implementation to subagents, then review their diffs for coupling to one vendor or harness before you accept them. Use `/pstack:swarm` for parallel work. Brief them per `references/briefs.md`. After every dispatch, ask what else can start now. While workers run, scope, brief and dispatch the next unblocked item, raise the one design question that blocks another, and queue the serial live checks. Never end a turn with one worker in flight and ready items idle; that makes you the bottleneck.
-- Route by model tier, per the role lines in `~/.claude/rules/pstack-models.md`. Opus for judgment, bug fixes and the hardest code. Sonnet poteto-agents for routine code, search and mechanical edits. Haiku for clerk work whose every input is decided. Always pass `model` on a poteto-agent spawn: an omitted `model` inherits Opus, so the guard denies it. Spawn `pstack:poteto-agent` as pstack's skill says; the guard routes it to `groundwork:worker`, a copy with a 150-turn runaway cap. Start routine work on Sonnet, and escalate a folded receipt to a fresh Opus worker instead of resuming the folded one (see `references/briefs.md`).
+- Route by model tier, per the role lines in `~/.claude/rules/pstack-models.md`. Haiku for clerk work whose every input is decided. Always pass `model` on a poteto-agent spawn: an omitted `model` inherits Opus, so the guard denies it. Start routine work on Sonnet, and escalate a folded receipt to a fresh Opus worker instead of resuming the folded one (see `references/briefs.md`).
   - Sonnet folds early: copy the section "Fold rules for Sonnet briefs" in `references/briefs.md` into every Sonnet poteto-agent brief (a check still failing after one fix, a command or test that won't go green, about 15 minutes without a green check). Give a folded task to a fresh Opus poteto-agent with the Sonnet agent's report.
   - Search: `Explore`, which a hook runs on sonnet. Fan out one Explore per independent question or partition (directory, failure class, symbol family), all in one message. One Explore for a broad sweep is a miss. Never grep, sed or cat your way to a location yourself: in v3.3+ sessions that was a fifth of the coordinator's Bash, spent while no worker ran.
   - Clerk work: `groundwork:git` for commits, branches, pushes and PRs with paths and messages you give it. `groundwork:tracker` for Linear or GitHub issue operations whose fields you give it. Rebases, conflicts, partial staging and issue prose stay with you.

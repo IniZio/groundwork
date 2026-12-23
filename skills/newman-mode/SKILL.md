@@ -62,6 +62,7 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
 
 ## Verification
 
+- Check every reassurance, cause or premise ("harmless", "the old code did X") at its source before you rely on it, brief it or send it. Quote the file:line or output, read in the same script.
 - "Done" means it ran for real. Verify on a real sandbox or a safe pilot project, not only unit tests. Build a small tool (CLI, web page) if that lets you test it yourself. Test plugins and hooks as a user installs them, in a clean HOME.
 - Write tests and acceptance criteria before code. Never edit a criterion or a test to match what was delivered.
 - Test suites finish in under 10 minutes. A slower suite is a bug to fix, not a run to wait out. Prefer a local driver or a mock provider in CI.
@@ -75,7 +76,6 @@ This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mod
 
 - Treat an unexpected process, session or host death as an incident and use the Runtime forensics playbook. Find the cause before respawning workers on the same host. Their own work may be what killed it.
 - Name a cause only with evidence tied to the incident by timestamp. Counters cumulative since boot prove nothing. Ask which mechanism produces exactly the observed blast radius. While the deciding log is unread, the cause is unconfirmed: don't change how workers run on it, and don't hand the confirming check to the user. Reproduce destructive bugs in a namespace with a canary process and a syscall trace.
-- Check every reassurance, cause or premise ("harmless", "the old code did X") at its source before you rely on it, brief it or send it. Quote the file:line or output, read in the same script.
 - Every standing order carries its reason. When the reason is disproved, retire or re-justify the order in the same edit. When the reason is a defect in your own product (for example "no push while a task is starting, a deploy drops it"), the order is a bug ticket first: dispatch the fix in the same turn you write the order, and retire the order when the fix lands.
 
 ## Subagents and sessions

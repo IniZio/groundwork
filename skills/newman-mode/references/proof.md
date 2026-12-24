@@ -3,6 +3,7 @@
 A check is evidence only if it could have failed. These rules bind your own quick fixes as much as a worker's. Read an assertion's history before inverting it.
 
 - Before you count a test, break the behaviour it covers and watch it go red, then restore. Back up with `cp` outside the repo and restore with `cmp`, never with git. Flipping the expected constant, asserting a set is non-empty, or a perturbation you never restore are not proof.
+- Run your breaks on a worker's built head while its review runs, so one fix round takes the review's findings and the survivors.
 - A clean result counts only if the check could have seen a dirty one. Feed it a known-bad input through the interface the caller really uses.
 - Cover the invocation variants a human uses, not the one easiest to script. For a commit hook that means `-m`, `-F`, `--amend`, the editor and stdin.
 - Run suites and type checks unfiltered. Check the exit code directly, since a pipe to `tail` hides it. Judge a CI run by `gh run view <id> --json conclusion,jobs`, never by a watch command's exit. Never accept "I ran tests" or "should pass" without fresh output.

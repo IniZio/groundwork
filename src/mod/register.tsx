@@ -14,6 +14,11 @@ function answeredIds(prompt: string): number[] {
   return [...prompt.matchAll(/(?<![\w#])#(\d+) /g)].map(m => Number(m[1]))
 }
 
+const RULE = '(Don\'t ask these again. To reword one, start its line with its number: `#N <question>? Recommend: <answer>`. Leave new questions unnumbered.)'
+
+const openLines = (open: Question[]): string[] =>
+  open.length === 0 ? [] : [...open.map(q => `(#${q.id} still open: "${q.question}")`), RULE]
+
 async function answer($: Dollar, prompt: string): Promise<string> {
   const ids = new Set(answeredIds(prompt))
   let closed: Question[] = []
@@ -26,7 +31,7 @@ async function answer($: Dollar, prompt: string): Promise<string> {
   return [
     prompt,
     ...closed.map(q => `(#${q.id} was: "${q.question}")`),
-    ...open.map(q => `(#${q.id} still open: "${q.question}")`),
+    ...openLines(open),
   ].join('\n')
 }
 
@@ -51,10 +56,12 @@ function close(l: QuestionLedger, closed: Question[]): QuestionLedger {
 function record(l: QuestionLedger, reply: string): QuestionLedger {
   const open = [...l.open]
   const stale = l.closedMidTurn ?? []
+  const known = new Set(l.open.map(q => q.id))
   let next = l.next
   for (const { id, question, recommend } of askedQuestions(reply)) {
     if (stale.some(q => q.id === id || q.question === question)) continue
-    const i = open.findIndex(q => q.id === id || q.question === question)
+    const same = open.findIndex(q => q.question === question)
+    const i = same !== -1 || id === undefined || !known.has(id) ? same : open.findIndex(q => q.id === id)
     if (i === -1) open.push({ id: next++, question, recommend })
     else open[i] = { id: open[i]!.id, question, recommend }
   }
@@ -78,6 +85,17 @@ export const register: Register = on => {
       await change($, l => ({ ...(e.isAborted ? l : record(l, e.answer)), working: false, closedMidTurn: [] }))
     }
     return next(e)
+  })
+
+  // A precomputed summary comes back through a later compaction, which adds the list then.
+  on('session.compact', async ($, e, next) => {
+    const done = await next(e)
+    if (e.agentId !== undefined || e.trigger === 'precompute' || done.messages === undefined) return done
+    const lines = openLines((await read($, ledger)).open)
+    if (lines.length === 0) return done
+    const [summary, ...kept] = done.messages
+    const list = { role: 'user', text: lines.join('\n'), toolUses: [] } as const
+    return { ...done, messages: summary === undefined ? [list] : [summary, list, ...kept] }
   })
 
   on('prompt.submit', async ($, e, next) =>

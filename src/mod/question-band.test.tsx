@@ -31,6 +31,8 @@ function engine(on: On) {
   return { submitted, files }
 }
 
+const RULE = '(Don\'t ask these again. To reword one, start its line with its number: `#N <question>? Recommend: <answer>`. Leave new questions unnumbered.)'
+
 let turns = 0
 const reply = ($: Engine, answer: string, end: { agentId?: string; isAborted?: boolean } = {}) => {
   const isAborted = end.isAborted === true
@@ -97,8 +99,8 @@ test('a typed answer closes its question and leaves other #numbers alone', async
   await $.prompt.submit(typed('#920 merge first'))
   await $.prompt.submit(typed('#2 yes, squash #920 too'))
   expect(submitted).toEqual([
-    '#920 merge first\n(#1 still open: "Ship it?")\n(#2 still open: "Squash?")',
-    '#2 yes, squash #920 too\n(#2 was: "Squash?")\n(#1 still open: "Ship it?")',
+    '#920 merge first\n(#1 still open: "Ship it?")\n(#2 still open: "Squash?")\n' + RULE,
+    '#2 yes, squash #920 too\n(#2 was: "Squash?")\n(#1 still open: "Ship it?")\n' + RULE,
   ])
   expect(await shown($)).toEqual(['❓ #1 Ship it?'])
 })
@@ -117,7 +119,37 @@ test('a question written as #N rewords open #N in place, and an unknown #N is a 
   await reply($, '#1 Ship it to staging first? Recommend: yes\n#7 Tag it? Recommend: yes')
   expect(await shown($)).toEqual(['❓ #1 Ship it to staging first?', '❓ #2 Squash?', '❓ #3 Tag it?'])
   await $.prompt.submit(typed('#1 ok'))
-  expect(submitted).toEqual(['#1 ok\n(#1 was: "Ship it to staging first?")\n(#2 still open: "Squash?")\n(#3 still open: "Tag it?")'])
+  expect(submitted).toEqual(['#1 ok\n(#1 was: "Ship it to staging first?")\n(#2 still open: "Squash?")\n(#3 still open: "Tag it?")\n' + RULE])
+})
+
+test('a colon or "(still open)" after #N still names the open question', async ($, on) => {
+  engine(on)
+  await reply($, 'Ship it? Recommend: yes\nSquash? Recommend: no')
+  await reply($, '#1: Ship it to staging? Recommend: yes\n**#2 (still open):** Squash it all? Recommend: no')
+  expect(await shown($)).toEqual(['❓ #1 Ship it to staging?', '❓ #2 Squash it all?'])
+})
+
+test('a number guessed for a new question never overwrites one filed by the same reply', async ($, on) => {
+  engine(on)
+  await reply($, 'Join from GitHub? Recommend: yes')
+  await $.prompt.submit(typed('#1 how would it work?'))
+  await reply($, '#1: Start on a mention? Recommend: yes\n#2: Name several outputs? Recommend: yes\n#3: Write the spec? Recommend: yes')
+  expect(await shown($)).toEqual(['❓ #2 Start on a mention?', '❓ #3 Name several outputs?', '❓ #4 Write the spec?'])
+  await reply($, '#2: Name several outputs? Recommend: yes')
+  expect(await shown($)).toEqual(['❓ #2 Start on a mention?', '❓ #3 Name several outputs?', '❓ #4 Write the spec?'])
+})
+
+test('a compaction hands the model the open questions after the summary, and a precompute or subagent one does not', async ($, on) => {
+  engine(on)
+  const messages = [{ role: 'user', text: 'summary', toolUses: [] }, { role: 'assistant', text: 'kept', toolUses: [] }] as const
+  on('session.compact', () => ({ messages }))
+  const texts = async (e: { trigger: 'auto' | 'precompute'; agentId?: string }) =>
+    (await $.session.compact({ ...e, messages })).messages?.map(m => m.text)
+  expect(await texts({ trigger: 'auto' })).toEqual(['summary', 'kept'])
+  await reply($, 'Ship it? Recommend: yes')
+  expect(await texts({ trigger: 'auto' })).toEqual(['summary', '(#1 still open: "Ship it?")\n' + RULE, 'kept'])
+  expect(await texts({ trigger: 'precompute' })).toEqual(['summary', 'kept'])
+  expect(await texts({ trigger: 'auto', agentId: 'a1' })).toEqual(['summary', 'kept'])
 })
 
 test('dismiss removes a question without submitting anything', async ($, on) => {

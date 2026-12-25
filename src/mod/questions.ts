@@ -1,8 +1,8 @@
 export type AskedQuestion = { id?: number; question: string; recommend: string }
 
-const ASKED = /^(?:[-*]\s+|\d+[.)]\s+)?(?:#(\d+)\s+)?(.*\?)[*_]*\s+Recommend:\s*(.+)$/
+const ASKED = /^(?:[-*]\s+|\d+[.)]\s+)?(?:#(\d+)(?:\s*\(still open\))?:?\s+)?(.*\?)[*_]*\s+Recommend:\s*(.+)$/
 
-/** A reply line `[#N] <question>? Recommend: <answer>`, the shape both the band and the Stop hook read. */
+/** A reply line `[#N[:]] <question>? Recommend: <answer>`, the shape both the band and the Stop hook read. */
 export function parseQuestion(line: string): AskedQuestion | null {
   const s = line.trim().replace(/\*\*/g, '')
   const m = ASKED.exec(s)

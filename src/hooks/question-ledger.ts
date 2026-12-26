@@ -106,7 +106,7 @@ export function reasonFor(uncovered: string[]): string {
   return [
     "These lines ask the user something, but not in the final reply as a recommended question:",
     ...lines,
-    "End your turn with one line per question: `<question>? Recommend: <answer>`. A line that is not a question for the user: say it as a statement.",
+    "End your turn with one line per question: `<question>? Recommend: <answer>`, with other plausible answers after it as ` | <option>`. A line that is not a question for the user: say it as a statement.",
   ].join("\n");
 }
 

@@ -31,13 +31,16 @@ function engine(on: On) {
   return { submitted, files }
 }
 
-const RULE = '(Don\'t ask these again. To reword one, start its line with its number: `#N <question>? Recommend: <answer>`. Leave new questions unnumbered.)'
+const RULE = '(Don\'t ask these again. To reword one, start its line with its number: `#N <question>? Recommend: <answer>`. To drop one that no longer matters or was wrong, write the line `Dismiss #N: <reason>` at once, also mid-turn. Leave new questions unnumbered. Add other plausible answers as buttons: `Recommend: <answer> | <option> | <option>`.)'
 
 let turns = 0
 const reply = ($: Engine, answer: string, end: { agentId?: string; isAborted?: boolean } = {}) => {
   const isAborted = end.isAborted === true
   return $.turn.complete({ answer, durationMs: 1, turnId: `t${++turns}`, reason: isAborted ? 'aborted' : 'answer', isAborted, agentId: end.agentId })
 }
+
+const says = ($: Engine, text: string, agentId?: string) =>
+  $.session.append({ door: 'response', origin: { kind: 'model', model: 'm' }, uuid: `u${++turns}`, agentId, message: { type: 'assistant', role: 'assistant', content: [{ type: 'text', text }] } })
 
 const typed = (text: string) => ({ text, wait: false, origin: { kind: 'composer' } }) as const
 
@@ -90,6 +93,18 @@ test('the band shows an open question and its recommend button answers it', asyn
   expect(await after.find({ type: 'Text', text: /#1/ })).toBeUndefined()
   expect((await after.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
   await after.unmount()
+})
+
+test('each option after the recommended answer is a button that answers with it', async ($, on) => {
+  const { submitted } = engine(on)
+  await reply($, 'Which store? Recommend: Postgres | SQLite | keep files\nRun it? Recommend: `ps | wc` | no')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ key: 'opt-1-2' })).toBeUndefined()
+  expect(await ui.find({ key: 'opt-2-1' })).toBeUndefined()
+  await ui.press({ key: 'opt-1-1' })
+  await ui.press({ key: 'rec-2' })
+  await ui.unmount()
+  expect(submitted.map(s => s.split('\n')[0])).toEqual(['#1 keep files', '#2 `ps | wc`'])
 })
 
 test('a typed answer closes its question and leaves other #numbers alone', async ($, on) => {
@@ -161,6 +176,24 @@ test('dismiss removes a question without submitting anything', async ($, on) => 
   await ui.unmount()
   expect(submitted).toEqual([])
   expect(await shown($)).toEqual([])
+})
+
+test('the model drops an open question mid-turn with `Dismiss #N: reason`, and re-asking it in that turn adds nothing', async ($, on) => {
+  engine(on)
+  await reply($, 'Ship it? Recommend: yes\nSquash? Recommend: no\nTag it? Recommend: yes')
+  await $.turn.start({ text: 'go on', turnId: 'live' })
+  await says($, 'PR closed upstream.\n\n**Dismiss #1:** the PR was closed\n- Dismiss #3: tags are automatic')
+  expect(await shown($)).toEqual(['❓ #2 Squash?'])
+  await reply($, 'Ship it? Recommend: yes')
+  expect(await shown($)).toEqual(['❓ #2 Squash?'])
+})
+
+test('a dismissal without a reason, in prose or a fence, for an unknown number or from a subagent drops nothing', async ($, on) => {
+  engine(on)
+  await reply($, 'Ship it? Recommend: yes')
+  await says($, 'Dismiss #1\nDismiss #1:\nI could Dismiss #1: moot\nDismiss #12: moot\n```\nDismiss #1: moot\n```')
+  await says($, 'Dismiss #1: moot', 'a1')
+  expect(await shown($)).toEqual(['❓ #1 Ship it?'])
 })
 
 test('session start marks the session live for the Stop hook', async ($, on) => {

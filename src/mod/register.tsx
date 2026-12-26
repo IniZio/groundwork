@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { CoreEngineInterface, Register } from 'claude-code'
 
 import type { Question, QuestionLedger } from '../../types'
-import { askedQuestions } from './questions'
+import { askedQuestions, dismissedIds } from './questions'
 
 const ledger = atom({ plugin: 'groundwork', key: 'ledger' } as const, { next: 1, open: [] } as QuestionLedger)
 
@@ -14,7 +14,7 @@ function answeredIds(prompt: string): number[] {
   return [...prompt.matchAll(/(?<![\w#])#(\d+) /g)].map(m => Number(m[1]))
 }
 
-const RULE = '(Don\'t ask these again. To reword one, start its line with its number: `#N <question>? Recommend: <answer>`. Leave new questions unnumbered.)'
+const RULE = '(Don\'t ask these again. To reword one, start its line with its number: `#N <question>? Recommend: <answer>`. To drop one that no longer matters or was wrong, write the line `Dismiss #N: <reason>` at once, also mid-turn. Leave new questions unnumbered. Add other plausible answers as buttons: `Recommend: <answer> | <option> | <option>`.)'
 
 const openLines = (open: Question[]): string[] =>
   open.length === 0 ? [] : [...open.map(q => `(#${q.id} still open: "${q.question}")`), RULE]
@@ -58,12 +58,13 @@ function record(l: QuestionLedger, reply: string): QuestionLedger {
   const stale = l.closedMidTurn ?? []
   const known = new Set(l.open.map(q => q.id))
   let next = l.next
-  for (const { id, question, recommend } of askedQuestions(reply)) {
+  for (const { id, ...asked } of askedQuestions(reply)) {
+    const { question } = asked
     if (stale.some(q => q.id === id || q.question === question)) continue
     const same = open.findIndex(q => q.question === question)
     const i = same !== -1 || id === undefined || !known.has(id) ? same : open.findIndex(q => q.id === id)
-    if (i === -1) open.push({ id: next++, question, recommend })
-    else open[i] = { id: open[i]!.id, question, recommend }
+    if (i === -1) open.push({ id: next++, ...asked })
+    else open[i] = { id: open[i]!.id, ...asked }
   }
   return { ...l, next, open }
 }
@@ -83,6 +84,14 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
       await change($, l => ({ ...(e.isAborted ? l : record(l, e.answer)), working: false, closedMidTurn: [] }))
+    }
+    return next(e)
+  })
+
+  on('session.append', { door: 'response' }, async ($, e, next) => {
+    if (e.agentId === undefined) {
+      const ids = dismissedIds(e.message.content.map(b => (b.type === 'text' ? b.text : '')).join('\n'))
+      if (ids.length > 0) await change($, l => close(l, l.open.filter(q => ids.includes(q.id))))
     }
     return next(e)
   })
@@ -107,6 +116,8 @@ export const register: Register = on => {
     if (e.props.hasSurvey || open.length === 0) return next(e)
 
     const { Box, Button, Text } = $.ui.resolve(e)
+    const send = async (id: number, text: string) =>
+      $.prompt.submit({ text: await answer($, `#${id} ${text}`), asUser: true, wait: false })
     const dismiss = (id: number) => change($, l => close(l, l.open.filter(q => q.id === id)))
 
     return (
@@ -117,9 +128,12 @@ export const register: Register = on => {
             <Box flexWrap="wrap">
               <Button
                 key={`rec-${q.id}`}
-                label={q.recommend}
-                onPress={async () => $.prompt.submit({ text: await answer($, `#${q.id} ${q.recommend}`), asUser: true })}
+                label={q.options === undefined ? q.recommend : `${q.recommend} (recommended)`}
+                onPress={() => send(q.id, q.recommend)}
               />
+              {(q.options ?? []).map((option, i) => (
+                <Button key={`opt-${q.id}-${i}`} label={option} onPress={() => send(q.id, option)} />
+              ))}
               <Button key={`answer-${q.id}`} label="answer…" onPress={() => $.prompt.fill({ text: `#${q.id} `, mode: 'insert' })} />
               <Button key={`dismiss-${q.id}`} label="✕" onPress={() => dismiss(q.id)} />
             </Box>

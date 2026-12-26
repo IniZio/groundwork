@@ -1,3 +1,4 @@
 plugins/house-rules/src/hooks/lib/tree-sitter.js linguist-vendored
 plugins/house-rules/src/**/generated/** linguist-generated
 src/**/generated/** linguist-generated
+evals/**/tasks/** linguist-vendored

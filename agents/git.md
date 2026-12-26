@@ -32,7 +32,7 @@ Leave the tree exactly as the failure left it.
 
 ## Output
 
-At most 40 words.
+Reply with this block and no commentary. A verbatim error goes in the status line at its full length. When the brief asked for a read, paste that command's output after the block.
 
 ```
 committed: <sha7> <subject>

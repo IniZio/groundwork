@@ -2,7 +2,7 @@
 
 **Keep disk bounded without asking.** This layers on pstack poteto-mode's `playbooks/worktree-cleanup.md` and reuses its `scripts/worktree-audit.sh`. Where they differ, this page wins: a worktree that passes every gate below is pruned with no confirmation. Run it after every merge wave and whenever `df -h /` shows more than 80% used.
 
-1. Record `df -h /`. Run `timeout 600 <poteto-mode dir>/scripts/worktree-audit.sh -b origin/<default branch> <repo>`. It reads paths from `git worktree list`, so worktrees outside `.worktrees/` show up too.
+1. Record `df -h /`. Run `timeout 600 <poteto-mode dir>/scripts/worktree-audit.sh -b <upstream remote>/<default branch> <repo>`. It reads paths from `git worktree list`, so worktrees outside `.worktrees/` show up too.
 2. A worktree is prunable only when all of these hold:
    - Its PR is `MERGED` or `CLOSED`: `gh pr list --head <branch> --state all --json state`. Never decide from `git merge-base`, because a squash merge reads as not merged.
    - `git -C <path> status --porcelain --untracked-files=no` is empty.

@@ -67,7 +67,7 @@ Then run `bun test test/skills-budget.test.ts` in `<groundwork>`. On red, run Pr
 
 Out-of-scope rows and Backlog are not filed for you. List them and offer to file each with `groundwork:tracker` or send it to the owning session.
 
-Installs keep the cached copy until a release. Offer once: "commit and release groundwork so sessions pick this up?" On yes, commit only `skills` with a subject-only conventional commit (`docs(newman-mode): <what changed>`), then run the release skill from the groundwork checkout. On no, leave the diff uncommitted.
+Installs keep the cached copy until a release. Offer once, as a question line: `Commit and release groundwork so sessions pick this up? Recommend: y` On yes, commit only `skills` with a subject-only conventional commit (`docs(newman-mode): <what changed>`), then run the release skill from the groundwork checkout. On no, leave the diff uncommitted.
 
 ## 6. Summarize
 

@@ -65,7 +65,7 @@
 
    ci: audit lint test
    ```
-7. Install the `house-rules` plugin for the rules that no Rust tool owns: comment density and the lint-suppression rule.
+7. Install the `house-rules` plugin for the rules that no Rust tool owns, such as comment density.
 8. Verify. Run `make lint` on the fresh project and see it pass. Then add a deliberate violation, for example `let x = Some(1).unwrap();` or a badly indented line, and see `make lint` fail. Remove the violation.
 
 **Reply:** the files added, the `make lint` result before and after the violation.

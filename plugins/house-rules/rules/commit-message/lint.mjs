@@ -122,7 +122,7 @@ export function lintCommitMessage(message, opts = {}) {
       violations.push({
         line: 2,
         group: 'body',
-        reason: 'Line 2 must be blank when body is present',
+        reason: 'Line 2 is not blank; a commit message here is the subject line only, so remove everything after line 1',
       })
     }
     const bodyLines = lines.slice(2)

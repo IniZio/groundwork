@@ -27,7 +27,7 @@ python3 -I <this skill's folder>/scripts/pr_timeline.py --limit 15
 
 It prints, per merged PR, the minutes from opened to merged, the CI attempts on its head commit and the slowest CI job, then a summary.
 
-The output has three tables. The family table sums the command rows that share a program, so a family and its commands are the same minutes. The command table has one row per command. The last table lists tests that failed for three or more agents, one row per test module.
+The `slow_commands.py` output has three tables. The family table sums the command rows that share a program, so a family and its commands are the same minutes. The command table has one row per command. The last table lists tests that failed for three or more agents, one row per test module.
 
 ## 2. Pick
 

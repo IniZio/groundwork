@@ -74,7 +74,7 @@ function printUsage(toStdout = false): void {
       '\n' +
       'Flags:\n' +
       '  --all               scan all tracked files (mutually exclusive with --base/--since)\n' +
-      '  --base <ref>        git ref to diff against\n' +
+      '  --base <ref>        git ref to diff against (default: the ref the current branch forked from, else origin/HEAD, main, master, HEAD)\n' +
       '  --baseline-file <f> path to baseline JSON\n' +
       '  --baseline          housekeep baseline mode\n' +
       '  --diff              show unified diff of fixes\n' +
@@ -92,7 +92,7 @@ function printUsage(toStdout = false): void {
       '\n' +
       'Exit codes:\n' +
       '  0  no error-severity findings remain\n' +
-      '  1  error-severity findings remain (for --fix and housekeep: after fixing)\n' +
+      '  1  error-severity findings remain (for --fix and housekeep: after fixing), or a grammar did not load\n' +
       '  2  usage error, unknown flag, or runtime error\n',
   );
 }

@@ -1,6 +1,6 @@
 ---
 name: configure
-description: Reads and changes house-rules config so a rejected commit passes the right way. Triggers on: commit message rejected, commit style, conventional commits, handbook, .house-rules.json, house-rules config.
+description: Reads and changes house-rules config (.house-rules.json), which holds the commit-message preset (handbook, conventional, subject-only, scoped) and the artifact-structure manifest of doc types and forbidden paths. Use when house-rules rejects a commit message and you must decide whether to rewrite the message or pin a preset, when asked which commit style a repo enforces or to change it, or when asked to read or edit house-rules config or the doc-type manifest. Not for writing a commit message that nothing rejected.
 ---
 
 ## Process
@@ -13,7 +13,9 @@ Run `house-rules config` (add `--repo <dir>` for another checkout, `--format jso
 
 A rejected commit message ends with a pointer such as:
 
-`Commit style is set by .house-rules.json: rules["commit-message"].preset (active: handbook, source: default)`
+`set by the house-rules default (no .house-rules.json): rules["commit-message"].preset (active: handbook, source: default)`
+
+When the repo has a config file, its absolute path takes the place of the text before the first colon.
 
 Take the rule, the active value, and the source from it. Step 1's output confirms them.
 
@@ -29,7 +31,7 @@ Source precedence: explicit config, then `.gitmessage` (subject-only), then comm
 
 - "No body is permitted": drop the body and keep the subject line. No preset allows a body. House-rules overrides the handbook's git-workflow body section and any other guidance that asks for one, so never pin a preset or edit config to keep a body.
 - Repo's real convention matches the active preset: rewrite the commit message to it.
-- Repo's real convention differs (history is conventional, active preset is the default): pin the matching preset.
+- Repo's real convention differs from the active preset: stop and ask the user. The config guard lets an agent pin only the preset that detection already gives (the active one when the source is not `explicit`); any other preset is a human decision.
 - Want a preset that history and config do not show, or to remove rules or the file: stop and ask the user. This is a human decision, and the config guard denies the edit.
 - The comment-density cap (5 per 100 added lines) is fixed, not configurable. Trim the comments instead.
 
@@ -49,9 +51,9 @@ File lives at the repo root. Keep `$schema` so editors validate it:
 ```
 
 Rules:
-- `commit-message`: severity `error` only; option `preset` = `handbook` | `conventional` | `subject-only` | `scoped`.
+- `commit-message`: severity `error`; option `preset` = `handbook` | `conventional` | `subject-only` | `scoped`.
 - `comment-density`: `"error"` only; no options; not configurable.
-- `artifact-structure`: `"error"` only; options `govern` (globs), `types` (doc types, each with `tier` and `generates`, optional `description`, `instruction`, `template`, `frontmatter`, `headings`) and `forbidden` (`{pattern, redirect}` entries). Without `types` and `forbidden` only the built-in synonym-directory and root-scratch checks run.
+- `artifact-structure`: `"error"` only; options `govern` (globs), `types` (doc types, each with `tier` and `generates`, optional `description`, `instruction`, `template`, `frontmatter`, `headings`, `headingsWhen`) and `forbidden` (`{pattern, redirect}` entries). Without `types` and `forbidden` only the built-in synonym-directory and root-scratch checks run.
 - The former id `stray-artifacts` remains accepted as a config alias for `artifact-structure`.
 
 Unknown keys and values are errors. Change only the key at hand.

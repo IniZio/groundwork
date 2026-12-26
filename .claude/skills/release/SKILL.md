@@ -25,7 +25,9 @@ The monorepo publishes two plugins with independent semver:
 | house-rules | `house-rules-vX.Y.Z` | `plugins/house-rules/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` (house-rules entry) |
 
 Pass `--plugin house-rules` to every `$REL` command when releasing house-rules.
-Omitting `--plugin` always operates on groundwork.
+Without `--plugin`, `check` and `bump` operate on groundwork; `suggest` reports every
+plugin that has commits since its own last release, each under a `[groundwork]` or
+`[house-rules]` header.
 
 groundwork's `.claude-plugin/plugin.json` declares a house-rules range (`~X.Y.Z`). A
 house-rules minor or major bump falls outside it, so raise the range in the same
@@ -44,8 +46,8 @@ When both plugins release in one push, tag and commit house-rules first, then gr
 
 ## 2. Choose the version
 
-Run `$REL suggest` (or `$REL suggest --plugin house-rules`). It lists commits since
-the last tag for that plugin and proposes a level:
+Run `$REL suggest --plugin groundwork` (or `$REL suggest --plugin house-rules`). It
+lists commits since the last tag for that plugin and proposes a level:
 
 - any `type!:` subject or `BREAKING CHANGE` body → major
 - any `feat:` → minor

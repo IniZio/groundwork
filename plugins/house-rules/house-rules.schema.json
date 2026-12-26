@@ -80,7 +80,7 @@
           ]
         },
         "artifact-structure": {
-          "description": "Flags stray files a change leaves behind: coexisting synonym directory pairs (doc and docs, test and tests, script and scripts, util and utils, lib and libs) and root scratch files (test-*.js, *.bak, tmp*, scratch*). Severity can only be \"error\". Options hold a doc-type manifest (govern, types, forbidden); with no types the rule keeps the legacy stray-file check.",
+          "description": "Flags stray files a change leaves behind: coexisting synonym directory pairs (doc and docs, test and tests, script and scripts, util and utils, lib and libs) and root scratch files (test-*.{js,mjs,ts}, *.bak, tmp*, scratch*). Severity can only be \"error\". Options hold a doc-type manifest (govern, types, forbidden); with no types the rule keeps the legacy stray-file check.",
           "oneOf": [
             {
               "type": "string",
@@ -140,7 +140,7 @@
                           },
                           "frontmatter": {
                             "type": "object",
-                            "description": "JSON Schema for the document frontmatter. Stored, not validated."
+                            "description": "JSON Schema checked against the YAML frontmatter of a new document of this type, at Stop and by house-rules check. Supported keywords: type, required, properties, items, enum, const, pattern, format (date only), if with then, and oneOf."
                           },
                           "headings": {
                             "type": "array",
@@ -204,7 +204,7 @@
           ]
         },
         "stray-artifacts": {
-          "description": "Flags stray files a change leaves behind: coexisting synonym directory pairs (doc and docs, test and tests, script and scripts, util and utils, lib and libs) and root scratch files (test-*.js, *.bak, tmp*, scratch*). Severity can only be \"error\". Options hold a doc-type manifest (govern, types, forbidden); with no types the rule keeps the legacy stray-file check.",
+          "description": "Flags stray files a change leaves behind: coexisting synonym directory pairs (doc and docs, test and tests, script and scripts, util and utils, lib and libs) and root scratch files (test-*.{js,mjs,ts}, *.bak, tmp*, scratch*). Severity can only be \"error\". Options hold a doc-type manifest (govern, types, forbidden); with no types the rule keeps the legacy stray-file check.",
           "oneOf": [
             {
               "type": "string",
@@ -264,7 +264,7 @@
                           },
                           "frontmatter": {
                             "type": "object",
-                            "description": "JSON Schema for the document frontmatter. Stored, not validated."
+                            "description": "JSON Schema checked against the YAML frontmatter of a new document of this type, at Stop and by house-rules check. Supported keywords: type, required, properties, items, enum, const, pattern, format (date only), if with then, and oneOf."
                           },
                           "headings": {
                             "type": "array",

@@ -1,6 +1,6 @@
 ---
 name: housekeep
-description: Scans every hygiene lens (AI slop, dead code, dependency rot, lint/type suppressions, stale docs, house-rules violations), presents one prioritized HTML report, then fixes the findings you pick. Triggers on: deslop, anti-slop, ai slop, cleanup, tidy, housekeep, fix violations, house-rules fix.
+description: Scans the hygiene lenses you choose (AI slop and dead code, dependency rot, lint/type suppressions, stale docs, repo conventions), always with the house-rules engine, presents one prioritized HTML report, then fixes the findings you pick. Starts only when you type /house-rules:housekeep.
 disable-model-invocation: true
 ---
 

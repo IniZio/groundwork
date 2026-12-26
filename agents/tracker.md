@@ -27,7 +27,7 @@ Never delete an issue, comment or attachment unless the brief names the exact id
 
 ## Output
 
-At most 40 words.
+Reply with this block and nothing else. A verbatim error, or the records a list or read returned, runs as long as it needs to.
 
 ```
 <op>: <issue id> <url>

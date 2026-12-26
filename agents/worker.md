@@ -1,6 +1,6 @@
 ---
 name: worker
-description: Delegate for poteto-mode runs. groundwork's spawn guard routes every pstack:poteto-agent spawn here.
+description: Delegate for poteto-mode runs. groundwork's spawn guard routes every pstack:poteto-agent spawn here. Pass model on every spawn, because the guard denies one without it. Not for git or issue-tracker work whose inputs are already decided; use groundwork:git or groundwork:tracker for that.
 maxTurns: 150
 ---
 

@@ -54,7 +54,7 @@
    ci: audit lint test
    ```
    `-count=1` stops Go from replaying a cached passing result.
-5. Install the `house-rules` plugin for the rules that no Go tool owns: comment density and the lint-suppression rule.
+5. Install the `house-rules` plugin for the rules that no Go tool owns, such as comment density.
 6. Verify. Run `make lint` on the fresh project and see it pass. Then add a deliberate violation, for example an unchecked `os.Remove("x")` or a bare `//nolint`, and see `make lint` fail. Remove the violation.
 
 **Reply:** the files added, the `make lint` result before and after the violation.

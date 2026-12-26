@@ -44,6 +44,6 @@ Past implementers broke each of these and got it wrong. They labeled red tests p
 
 - A hand-back is final only when its notification says completed. Until then, don't re-dispatch, resume or judge it. If it completes with no report, resume it once.
 - Ask for a receipt, not a summary: `file:line` rows, a verdict line, totals, under a word cap.
-- A long run is usually a stuck one, and the brief's stop rules catch it (three failed tries, 15 minutes without green), not a call count. The 40-call fold hook was retired on 2026-11-02: it turned 13% of dispatches into serial "finish X" hops and halved agents per hour against v2, for a saving inside rounding. `maxTurns` (150 on worker) is a runaway cap only, and a partial hand-back from it means the brief was too big.
+- A long run is usually a stuck one, and the brief's stop rules catch it (three failed tries, 15 minutes without green), not a call count. A low call cap turns dispatches into serial "finish X" hops and cuts agents per hour, for no measurable saving. `maxTurns` (150 on worker) is a runaway cap only, and a partial hand-back from it means the brief was too big.
 - Escalate a folded receipt; never resume the agent that folded. If the receipt names a one-edit fix, make it yourself. Otherwise dispatch a fresh worker one tier up (a Sonnet fold goes to Opus) with the receipt as its brief. Its edits are already in the tree.
 - Verify behaviour, not files. Run the brief's check command yourself and read `git diff --stat`. Open a file only when the check fails or the diff touches a file the brief didn't own.

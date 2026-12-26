@@ -1,0 +1,11 @@
+{
+  "name": "hoplink",
+  "version": "1.5.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun src/cli.ts serve",
+    "migrate": "bun scripts/migrate.ts",
+    "test": "bun test"
+  }
+}

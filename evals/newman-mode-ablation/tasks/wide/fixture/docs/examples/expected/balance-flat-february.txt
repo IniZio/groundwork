@@ -1,0 +1,5 @@
+      1,400.00 USD  Expenses:Housing
+        100.00 EUR  Expenses:Travel
+------------------
+        100.00 EUR
+      1,400.00 USD

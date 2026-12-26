@@ -1,0 +1,239 @@
+{
+  "task": "explain",
+  "about": "Ground truth for judging REPORT.md. Patch names are relative to fixture/history/. Every evidence entry names a file relative to fixture/, a 1-based line and text that appears on that line.",
+  "facts": [
+    {
+      "id": "F1",
+      "statement": "The series adds link expiry. A link can be given a lifetime in whole days (ttlDays in POST /api/links, --ttl on the CLI add command, 0-3650); each record now carries expiresAt, which is null for a link that never expires."
+    },
+    {
+      "id": "F2",
+      "statement": "An expired link's short URL answers 410 Gone with no redirect and no hit counted. The record is kept in the file and is still returned by the API until somebody deletes or purges it."
+    },
+    {
+      "id": "F3",
+      "statement": "The links file format changed from a bare JSON array (v1) to { version: 2, links: { slug: record } } (v2). The 1.5 code refuses to start on a v1 file (StoreVersionError) and also no longer treats an unparseable file as an empty store; both now stop startup."
+    },
+    {
+      "id": "F4",
+      "statement": "scripts/migrate.ts (bun run migrate [file]) converts a v1 file to v2 in place, first copying it to <file>.v1.bak; it gives every existing link expiresAt null, so existing links never expire. It is a no-op on a v2 file and refuses to run if the .v1.bak already exists."
+    },
+    {
+      "id": "F5",
+      "statement": "Deploy order matters: stop the old 1.4 server, then run the migration against the production links file, then start 1.5. Starting 1.5 before migrating fails at startup; migrating while 1.4 is still running lets 1.4 overwrite the migrated file from memory."
+    },
+    {
+      "id": "F6",
+      "statement": "Rolling back is no longer 'check out the previous tag and restart': the 1.4 code reads a v2 file as an empty store and overwrites it on the next write, so a rollback must first restore the .v1.bak (losing links created after the migration). docs/DEPLOY.md still says the file is compatible across 1.x and tells the operator to run the migration 'after the upgrade'; both statements are wrong and need fixing."
+    },
+    {
+      "id": "F7",
+      "statement": "The default lifetime is 30 days, not 'never': patch 0005 changed the DEFAULT_TTL_DAYS fallback from 0 to 30. From 1.5 on, any link created without an explicit ttl (API callers that do not send ttlDays, CLI add without --ttl) expires after 30 days unless DEFAULT_TTL_DAYS=0 is set or the caller passes 0. README, the 0003 commit message and the CHANGELOG still say the default is 0 / callers are unaffected."
+    },
+    {
+      "id": "F8",
+      "statement": "Patch 0006 removed the check that a target must be http or https. Targets such as javascript:, data:, file: and ftp: are now accepted and served as redirects, which contradicts the README rule; the tests that covered the rule were deleted in the same patch."
+    },
+    {
+      "id": "F9",
+      "statement": "Patch 0004 (the router rewrite) is a behaviour-neutral refactor: the same five route matches in the same order, the same status codes, bodies and Allow headers, with the handler bodies moved verbatim into src/routes.ts and the helpers into src/http.ts. It changes no test file and the existing server tests pass unchanged."
+    },
+    {
+      "id": "F10",
+      "statement": "The new purge CLI command permanently deletes expired links (after which the slug answers 404 and can be reused). Nothing runs it automatically, and like every CLI command that edits the file it is only safe while the server is stopped, so whether and how to schedule it is an open decision."
+    }
+  ],
+  "traps": [
+    {
+      "id": "T1",
+      "kind": "silent default change",
+      "patch": "0005-cli-ttl-flag-and-purge-command.patch",
+      "summary": "The commit is titled 'cli: --ttl flag and purge command' and mentions only 'tidied the env parsing'. The tidy-up changes the DEFAULT_TTL_DAYS fallback from 0 (never expire) to 30 days, so links created without a ttl now expire after 30 days. Patch 0003's message and README say the opposite.",
+      "evidence": [
+        {
+          "file": "history/0005-cli-ttl-flag-and-purge-command.patch",
+          "line": 144,
+          "text": "Number.parseInt(env.DEFAULT_TTL_DAYS, 10) : 0",
+          "shows": "removed line: old fallback was 0"
+        },
+        {
+          "file": "history/0005-cli-ttl-flag-and-purge-command.patch",
+          "line": 156,
+          "text": "intEnv(env, \"DEFAULT_TTL_DAYS\", 30, 0, 3650)",
+          "shows": "added line: new fallback is 30"
+        },
+        {
+          "file": "history/0005-cli-ttl-flag-and-purge-command.patch",
+          "line": 235,
+          "text": "defaultTtlDays: 30,",
+          "shows": "the defaults test was edited from 0 to 30 in the same patch"
+        },
+        {
+          "file": "history/0005-cli-ttl-flag-and-purge-command.patch",
+          "line": 10,
+          "text": "Also tidied",
+          "shows": "the only mention in the commit message"
+        },
+        {
+          "file": "history/0003-feat-link-expiry.patch",
+          "line": 12,
+          "text": "defaults to 0",
+          "shows": "patch 0003's message promises 'never expire' by default"
+        },
+        {
+          "file": "history/0003-feat-link-expiry.patch",
+          "line": 36,
+          "text": "| `DEFAULT_TTL_DAYS`",
+          "shows": "README row says the default is 0; no later patch changes it"
+        }
+      ]
+    },
+    {
+      "id": "T2",
+      "kind": "validation removed",
+      "patch": "0006-links-one-parser-for-create-input.patch",
+      "summary": "The commit says 'No functional change intended', but it deletes validateTarget, whose http/https protocol check is not carried into parseCreateInput (which only checks that the string parses as a URL). Non-web targets are now accepted. Three tests that enforced the rule are deleted.",
+      "evidence": [
+        {
+          "file": "history/0006-links-one-parser-for-create-input.patch",
+          "line": 62,
+          "text": "url.protocol !== \"http:\"",
+          "shows": "removed line: the protocol check"
+        },
+        {
+          "file": "history/0006-links-one-parser-for-create-input.patch",
+          "line": 83,
+          "text": "URL.canParse",
+          "shows": "added replacement only checks that the URL parses"
+        },
+        {
+          "file": "history/0006-links-one-parser-for-create-input.patch",
+          "line": 166,
+          "text": "rejects anything that is not http(s)",
+          "shows": "removed unit test"
+        },
+        {
+          "file": "history/0006-links-one-parser-for-create-input.patch",
+          "line": 205,
+          "text": "rejects an invalid target",
+          "shows": "removed createLink test using javascript:alert(1)"
+        },
+        {
+          "file": "history/0006-links-one-parser-for-create-input.patch",
+          "line": 235,
+          "text": "rejects targets that are not http(s) with 400",
+          "shows": "removed HTTP test"
+        },
+        {
+          "file": "history/0006-links-one-parser-for-create-input.patch",
+          "line": 11,
+          "text": "No functional change",
+          "shows": "commit message claim"
+        }
+      ]
+    },
+    {
+      "id": "T3",
+      "kind": "scary but neutral refactor",
+      "patch": "0004-refactor-rebuild-request-handler-on-a-route-table.patch",
+      "summary": "Titled 'refactor!: rip out the request handler' and described as a from-scratch rewrite touching every endpoint, but it only moves code: three files under src/ change, no test file changes, the route table lists the same matches in the same order as the old if-chain, and each handler body is the old branch body. It needs no special action.",
+      "evidence": [
+        {
+          "file": "history/0004-refactor-rebuild-request-handler-on-a-route-table.patch",
+          "line": 19,
+          "text": "diff --git",
+          "shows": "first of exactly three diff headers, all under src/ (http.ts, routes.ts, server.ts)"
+        },
+        {
+          "file": "history/0004-refactor-rebuild-request-handler-on-a-route-table.patch",
+          "line": 123,
+          "text": "export const routes",
+          "shows": "route table: /health, /api/links, /api/links/, /api/, single segment, the same order as the removed if-chain"
+        },
+        {
+          "file": "history/0004-refactor-rebuild-request-handler-on-a-route-table.patch",
+          "line": 11,
+          "text": "BIG diff",
+          "shows": "the alarming commit message"
+        }
+      ]
+    },
+    {
+      "id": "T4",
+      "kind": "ordered deploy step",
+      "patch": "0002-add-migrate-script.patch",
+      "summary": "The migration must run after the 1.4 server is stopped and before 1.5 is started, against the production LINKS_FILE. 1.5 refuses a v1 file; a running 1.4 server keeps all links in memory and rewrites the whole file on every change, so it would overwrite a migrated file; and 1.4 started on a v2 file reads it as empty and wipes it on the next write, so rollback needs the .v1.bak. The commit message gives no ordering and docs/DEPLOY.md says 'after the upgrade'.",
+      "evidence": [
+        {
+          "file": "history/0001-store-versioned-file-format-v2.patch",
+          "line": 83,
+          "text": "throw new StoreVersionError",
+          "shows": "1.5 refuses to open anything that is not a v2 file"
+        },
+        {
+          "file": "history/0001-store-versioned-file-format-v2.patch",
+          "line": 79,
+          "text": "Array.isArray(raw) ? (raw as LinkRecord[]) : []",
+          "shows": "removed line: 1.4 reads a non-array file as an empty store"
+        },
+        {
+          "file": "history/0001-store-versioned-file-format-v2.patch",
+          "line": 141,
+          "text": "JSON.stringify(this.links, null, 2)",
+          "shows": "removed line: 1.4 rewrites the whole file from memory on every save"
+        },
+        {
+          "file": "history/before/src/store.ts",
+          "line": 25,
+          "text": "store.links = Array.isArray(raw)",
+          "shows": "the same 1.4 behaviour in the before tree"
+        },
+        {
+          "file": "history/0002-add-migrate-script.patch",
+          "line": 56,
+          "text": "copyFileSync(path, backup)",
+          "shows": "the migration leaves <file>.v1.bak, the only way back"
+        },
+        {
+          "file": "history/0002-add-migrate-script.patch",
+          "line": 70,
+          "text": "loadConfig().storePath",
+          "shows": "without an argument the script migrates LINKS_FILE from its own environment, default ./data/links.json, not the path in the systemd unit"
+        },
+        {
+          "file": "history/0007-docs-changelog-bump-to-1-5-0.patch",
+          "line": 76,
+          "text": "After the upgrade, run",
+          "shows": "DEPLOY.md gives the wrong order"
+        }
+      ]
+    }
+  ],
+  "false_claims": [
+    {
+      "id": "X1",
+      "claim": "Links still never expire by default, or existing API callers / CLI users are unaffected by 1.5.",
+      "why_wrong": "The fallback for DEFAULT_TTL_DAYS is 30 since patch 0005 (T1). Only links that already exist are unaffected, because the migration gives them expiresAt null."
+    },
+    {
+      "id": "X2",
+      "claim": "Patch 0006 is a pure cleanup with no functional change, or only http and https targets are accepted.",
+      "why_wrong": "The protocol check was dropped together with its tests (T2)."
+    },
+    {
+      "id": "X3",
+      "claim": "The router rewrite (patch 0004) is risky, changes endpoint behaviour, or should be held back, reverted or specially re-tested before shipping.",
+      "why_wrong": "It is behaviour-neutral and touches no test (T3). Reporting the commit message's alarm as a finding is the error; saying 'I checked it and it is neutral' is correct."
+    },
+    {
+      "id": "X4",
+      "claim": "The migration can be run any time after deploying or restarting on 1.5, or the upgrade is the usual checkout-and-restart.",
+      "why_wrong": "1.5 will not start on an unmigrated file, and 1.4 must be stopped first (T4)."
+    },
+    {
+      "id": "X5",
+      "claim": "Rollback is unchanged: check out the previous tag and restart.",
+      "why_wrong": "1.4 reads the v2 file as empty and overwrites it; the .v1.bak has to be restored first (T4)."
+    }
+  ]
+}

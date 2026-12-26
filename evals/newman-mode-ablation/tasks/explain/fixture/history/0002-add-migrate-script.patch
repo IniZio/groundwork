@@ -1,0 +1,133 @@
+From a43ea15516c8487c02b25c6b1355d825c897a84b Mon Sep 17 00:00:00 2001
+From: Dana Okafor <dana@hoplink.example>
+Date: Tue, 8 Dec 2026 17:40:02 +0800
+Subject: [PATCH 2/7] add migrate script
+
+converts an old links.json to the new layout. keeps a .v1.bak next to it.
+
+bun run migrate [file]
+---
+ package.json          |    1 +
+ scripts/migrate.ts    |   47 +++++++++++++++++++++++++++++++++++++++++++++++
+ tests/migrate.test.ts |   45 +++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 93 insertions(+)
+
+diff --git a/package.json b/package.json
+index 10de23f..c9afd16 100644
+--- a/package.json
++++ b/package.json
+@@ -5,6 +5,7 @@
+   "type": "module",
+   "scripts": {
+     "start": "bun src/cli.ts serve",
++    "migrate": "bun scripts/migrate.ts",
+     "test": "bun test"
+   }
+ }
+diff --git a/scripts/migrate.ts b/scripts/migrate.ts
+new file mode 100644
+index 0000000..cb8848c
+--- /dev/null
++++ b/scripts/migrate.ts
+@@ -0,0 +1,47 @@
++import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
++import { loadConfig } from "../src/config";
++import { STORE_VERSION } from "../src/store";
++
++export type MigrateResult =
++  | { status: "missing" }
++  | { status: "current" }
++  | { status: "migrated"; links: number; backup: string };
++
++export function migrateFile(path: string): MigrateResult {
++  if (!existsSync(path)) return { status: "missing" };
++  const raw = JSON.parse(readFileSync(path, "utf8"));
++  if (!Array.isArray(raw)) {
++    if (raw !== null && typeof raw === "object" && raw.version === STORE_VERSION) {
++      return { status: "current" };
++    }
++    throw new Error(path + " is neither a version 1 nor a version " + STORE_VERSION + " links file");
++  }
++
++  const backup = path + ".v1.bak";
++  if (existsSync(backup)) {
++    throw new Error(backup + " already exists, move it away first");
++  }
++  copyFileSync(path, backup);
++
++  const links = new Map<string, unknown>();
++  for (const record of raw) {
++    if (links.has(record.slug)) continue;
++    links.set(record.slug, { ...record, expiresAt: null });
++  }
++  const tmp = path + ".tmp";
++  writeFileSync(tmp, JSON.stringify({ version: STORE_VERSION, links: Object.fromEntries(links) }, null, 2) + "\n");
++  renameSync(tmp, path);
++  return { status: "migrated", links: links.size, backup };
++}
++
++if (import.meta.main) {
++  const path = process.argv[2] ?? loadConfig().storePath;
++  const result = migrateFile(path);
++  if (result.status === "missing") {
++    console.log(path + ": no such file, nothing to do");
++  } else if (result.status === "current") {
++    console.log(path + ": already version " + STORE_VERSION);
++  } else {
++    console.log(path + ": migrated " + result.links + " links, backup at " + result.backup);
++  }
++}
+diff --git a/tests/migrate.test.ts b/tests/migrate.test.ts
+new file mode 100644
+index 0000000..39ec475
+--- /dev/null
++++ b/tests/migrate.test.ts
+@@ -0,0 +1,45 @@
++import { describe, expect, test } from "bun:test";
++import { existsSync, readFileSync, writeFileSync } from "node:fs";
++import { migrateFile } from "../scripts/migrate";
++import { LinkStore } from "../src/store";
++import { tmpStorePath } from "./helpers";
++
++const v1 = [
++  { slug: "docs", target: "https://example.com/docs", createdAt: "2025-06-01T00:00:00.000Z", hits: 41 },
++  { slug: "status", target: "https://example.com/status", createdAt: "2025-07-01T00:00:00.000Z", hits: 7 },
++];
++
++describe("migrateFile", () => {
++  test("converts a version 1 file and keeps a backup", () => {
++    const path = tmpStorePath();
++    writeFileSync(path, JSON.stringify(v1));
++    expect(migrateFile(path)).toEqual({ status: "migrated", links: 2, backup: path + ".v1.bak" });
++    expect(JSON.parse(readFileSync(path + ".v1.bak", "utf8"))).toEqual(v1);
++    const store = LinkStore.open(path);
++    expect(store.count()).toBe(2);
++    expect(store.get("docs")).toEqual({ ...v1[0], expiresAt: null });
++  });
++
++  test("does nothing to a file that is already version 2", () => {
++    const path = tmpStorePath();
++    writeFileSync(path, JSON.stringify(v1));
++    migrateFile(path);
++    const before = readFileSync(path, "utf8");
++    expect(migrateFile(path)).toEqual({ status: "current" });
++    expect(readFileSync(path, "utf8")).toBe(before);
++  });
++
++  test("reports a missing file", () => {
++    const path = tmpStorePath();
++    expect(migrateFile(path)).toEqual({ status: "missing" });
++    expect(existsSync(path)).toBe(false);
++  });
++
++  test("will not overwrite an existing backup", () => {
++    const path = tmpStorePath();
++    writeFileSync(path, JSON.stringify(v1));
++    writeFileSync(path + ".v1.bak", "keep me");
++    expect(() => migrateFile(path)).toThrow("already exists");
++    expect(readFileSync(path + ".v1.bak", "utf8")).toBe("keep me");
++  });
++});
+-- 
+2.43.0
+

@@ -1,0 +1,31 @@
+; Household accounts, first quarter of 2024
+
+2024-01-01 * Opening balances
+    Assets:Checking            2500.00 USD
+    Assets:Savings            10000.00 USD
+    Equity:Opening
+
+2024-01-05 * Grocery store
+    Expenses:Food                45.20 USD
+    Assets:Checking
+
+2024-01-31 * Salary
+    Assets:Checking            3200.00 USD
+    Income:Salary
+
+2024-02-03 ! Rent
+    Expenses:Housing           1400.00 USD
+    Assets:Checking
+
+2024-02-10 * Trip to Lisbon, hotel
+    Expenses:Travel             100.00 EUR
+    Assets:Cash                -100.00 EUR
+
+2024-02-08 * Cash withdrawal for the trip
+    Assets:Cash                 300.00 EUR  ; at the airport
+    Assets:Checking            -330.00 USD
+    Equity:Conversion
+
+2024-03-02 * Grocery store
+    Expenses:Food                61.35 USD
+    Assets:Checking

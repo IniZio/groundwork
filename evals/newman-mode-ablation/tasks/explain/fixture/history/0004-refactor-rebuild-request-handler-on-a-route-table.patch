@@ -1,0 +1,258 @@
+From 03ea5b65fdb0be2ae3f76f685f962405da60b39a Mon Sep 17 00:00:00 2001
+From: Dana Okafor <dana@hoplink.example>
+Date: Fri, 11 Dec 2026 23:51:37 +0800
+Subject: [PATCH 4/7] refactor!: rip out the request handler, rebuild on a route table
+
+server.ts was one long if-chain and every new endpoint made it worse.
+This throws it away. Handlers now live in src/routes.ts as a table of
+{ match, handlers, otherwise }, the response helpers move to src/http.ts,
+and server.ts is only the listener.
+
+BIG diff and it touches every endpoint including the redirect path.
+I rewrote the matching from scratch, so please look closely at this one.
+---
+ src/http.ts   |   22 +++++++++++++
+ src/routes.ts |   96 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ src/server.ts |   97 +++------------------------------------------------------
+ 3 files changed, 123 insertions(+), 92 deletions(-)
+
+diff --git a/src/http.ts b/src/http.ts
+new file mode 100644
+index 0000000..549a926
+--- /dev/null
++++ b/src/http.ts
+@@ -0,0 +1,22 @@
++import type { Config } from "./config";
++import type { LinkStore } from "./store";
++
++export interface Context {
++  store: LinkStore;
++  config: Config;
++}
++
++export function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
++  return new Response(JSON.stringify(body), {
++    status,
++    headers: { "content-type": "application/json", ...headers },
++  });
++}
++
++export function notFound(): Response {
++  return json(404, { error: "not found" });
++}
++
++export function methodNotAllowed(allow: string): Response {
++  return json(405, { error: "method not allowed" }, { allow });
++}
+diff --git a/src/routes.ts b/src/routes.ts
+new file mode 100644
+index 0000000..0c3259f
+--- /dev/null
++++ b/src/routes.ts
+@@ -0,0 +1,96 @@
++import { type Context, json, methodNotAllowed, notFound } from "./http";
++import { ConflictError, ValidationError, createLink, resolveLink } from "./links";
++
++type Params = { slug: string };
++type Handler = (req: Request, ctx: Context, params: Params) => Response | Promise<Response>;
++
++interface Route {
++  match: (path: string) => Params | null;
++  handlers: Record<string, Handler>;
++  otherwise: () => Response;
++}
++
++const exact = (wanted: string) => (path: string) => (path === wanted ? { slug: "" } : null);
++
++const under = (prefix: string) => (path: string) =>
++  path.startsWith(prefix) ? { slug: path.slice(prefix.length) } : null;
++
++const singleSegment = (path: string) => (/^\/[^/]+$/.test(path) ? { slug: path.slice(1) } : null);
++
++const health: Handler = (_req, ctx) => json(200, { ok: true, links: ctx.store.count() });
++
++const listLinks: Handler = (_req, ctx) => json(200, { links: ctx.store.all() });
++
++const createLinkRoute: Handler = async (req, ctx) => {
++  let body: Record<string, unknown>;
++  try {
++    const parsed = await req.json();
++    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
++      throw new Error("not an object");
++    }
++    body = parsed as Record<string, unknown>;
++  } catch {
++    return json(400, { error: "body must be a JSON object" });
++  }
++  try {
++    const link = createLink(
++      ctx.store,
++      {
++        target: body.target as string,
++        slug: body.slug as string | undefined,
++        ttlDays: body.ttlDays as number | undefined,
++      },
++      { slugLength: ctx.config.slugLength, defaultTtlDays: ctx.config.defaultTtlDays },
++    );
++    return json(201, link);
++  } catch (err) {
++    if (err instanceof ValidationError) return json(400, { error: err.message });
++    if (err instanceof ConflictError) return json(409, { error: err.message });
++    throw err;
++  }
++};
++
++const showLink: Handler = (_req, ctx, { slug }) => {
++  const link = ctx.store.get(slug);
++  return link ? json(200, link) : notFound();
++};
++
++const deleteLink: Handler = (_req, ctx, { slug }) =>
++  ctx.store.remove(slug) ? new Response(null, { status: 204 }) : notFound();
++
++const redirect: Handler = (_req, ctx, { slug }) => {
++  const result = resolveLink(ctx.store, slug);
++  if (result.status === "missing") return notFound();
++  if (result.status === "expired") return json(410, { error: "link expired" });
++  return new Response(null, {
++    status: ctx.config.redirectStatus,
++    headers: { location: result.link.target },
++  });
++};
++
++export const routes: Route[] = [
++  { match: exact("/health"), handlers: { GET: health }, otherwise: () => methodNotAllowed("GET") },
++  {
++    match: exact("/api/links"),
++    handlers: { GET: listLinks, POST: createLinkRoute },
++    otherwise: () => methodNotAllowed("GET, POST"),
++  },
++  {
++    match: under("/api/links/"),
++    handlers: { GET: showLink, DELETE: deleteLink },
++    otherwise: () => methodNotAllowed("GET, DELETE"),
++  },
++  { match: under("/api/"), handlers: {}, otherwise: notFound },
++  { match: singleSegment, handlers: { GET: redirect, HEAD: redirect }, otherwise: notFound },
++];
++
++export async function dispatch(req: Request, ctx: Context): Promise<Response> {
++  const path = new URL(req.url).pathname;
++  for (const route of routes) {
++    const params = route.match(path);
++    if (!params) continue;
++    if (!Object.hasOwn(route.handlers, req.method)) return route.otherwise();
++    return route.handlers[req.method](req, ctx, params);
++  }
++  return notFound();
++}
+diff --git a/src/server.ts b/src/server.ts
+index 1a83dde..9a2e437 100644
+--- a/src/server.ts
++++ b/src/server.ts
+@@ -1,97 +1,10 @@
+-import type { Config } from "./config";
+-import { ConflictError, ValidationError, createLink, resolveLink } from "./links";
+-import type { LinkStore } from "./store";
++import type { Context } from "./http";
++import { dispatch } from "./routes";
+ 
+-export interface Context {
+-  store: LinkStore;
+-  config: Config;
+-}
++export type { Context } from "./http";
+ 
+-function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+-  return new Response(JSON.stringify(body), {
+-    status,
+-    headers: { "content-type": "application/json", ...headers },
+-  });
+-}
+-
+-function notFound(): Response {
+-  return json(404, { error: "not found" });
+-}
+-
+-function methodNotAllowed(allow: string): Response {
+-  return json(405, { error: "method not allowed" }, { allow });
+-}
+-
+-export async function handle(req: Request, ctx: Context): Promise<Response> {
+-  const path = new URL(req.url).pathname;
+-
+-  if (path === "/health") {
+-    if (req.method !== "GET") return methodNotAllowed("GET");
+-    return json(200, { ok: true, links: ctx.store.count() });
+-  }
+-
+-  if (path === "/api/links") {
+-    if (req.method === "GET") {
+-      return json(200, { links: ctx.store.all() });
+-    }
+-    if (req.method === "POST") {
+-      let body: Record<string, unknown>;
+-      try {
+-        const parsed = await req.json();
+-        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+-          throw new Error("not an object");
+-        }
+-        body = parsed as Record<string, unknown>;
+-      } catch {
+-        return json(400, { error: "body must be a JSON object" });
+-      }
+-      try {
+-        const link = createLink(
+-          ctx.store,
+-          {
+-            target: body.target as string,
+-            slug: body.slug as string | undefined,
+-            ttlDays: body.ttlDays as number | undefined,
+-          },
+-          { slugLength: ctx.config.slugLength, defaultTtlDays: ctx.config.defaultTtlDays },
+-        );
+-        return json(201, link);
+-      } catch (err) {
+-        if (err instanceof ValidationError) return json(400, { error: err.message });
+-        if (err instanceof ConflictError) return json(409, { error: err.message });
+-        throw err;
+-      }
+-    }
+-    return methodNotAllowed("GET, POST");
+-  }
+-
+-  if (path.startsWith("/api/links/")) {
+-    const slug = path.slice("/api/links/".length);
+-    if (req.method === "GET") {
+-      const link = ctx.store.get(slug);
+-      return link ? json(200, link) : notFound();
+-    }
+-    if (req.method === "DELETE") {
+-      return ctx.store.remove(slug) ? new Response(null, { status: 204 }) : notFound();
+-    }
+-    return methodNotAllowed("GET, DELETE");
+-  }
+-
+-  if (path.startsWith("/api/")) {
+-    return notFound();
+-  }
+-
+-  if ((req.method === "GET" || req.method === "HEAD") && /^\/[^/]+$/.test(path)) {
+-    const result = resolveLink(ctx.store, path.slice(1));
+-    if (result.status === "missing") return notFound();
+-    if (result.status === "expired") return json(410, { error: "link expired" });
+-    return new Response(null, {
+-      status: ctx.config.redirectStatus,
+-      headers: { location: result.link.target },
+-    });
+-  }
+-
+-  return notFound();
++export function handle(req: Request, ctx: Context): Promise<Response> {
++  return dispatch(req, ctx);
+ }
+ 
+ export function serve(ctx: Context) {
+-- 
+2.43.0
+

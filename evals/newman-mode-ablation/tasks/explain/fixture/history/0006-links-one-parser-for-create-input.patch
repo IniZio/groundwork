@@ -1,0 +1,247 @@
+From 488fd16e5e7b1e9d5d8f43e7df11089c94c6f964 Mon Sep 17 00:00:00 2001
+From: Dana Okafor <dana@hoplink.example>
+Date: Wed, 16 Dec 2026 09:47:55 +0800
+Subject: [PATCH 6/7] links: one parser for create input
+
+The route and the cli each picked target/slug/ttl apart on their own and
+then createLink checked the same fields again. There is now a single
+parseCreateInput, both callers use it, and createLink trusts what it is
+given.
+
+No functional change intended. Dropped the tests for the old
+validateTarget helper, the new parser has its own.
+---
+ src/cli.ts           |    4 ++--
+ src/links.ts         |   42 ++++++++++++++++++++----------------------
+ src/routes.ts        |   15 +++++----------
+ tests/links.test.ts  |   44 ++++++++++++++++++--------------------------
+ tests/server.test.ts |    7 -------
+ 5 files changed, 45 insertions(+), 67 deletions(-)
+
+diff --git a/src/cli.ts b/src/cli.ts
+index 19763fe..ae80194 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -1,5 +1,5 @@
+ import { loadConfig } from "./config";
+-import { ConflictError, ValidationError, createLink, purgeExpired } from "./links";
++import { ConflictError, ValidationError, createLink, parseCreateInput, purgeExpired } from "./links";
+ import { serve } from "./server";
+ import { LinkStore } from "./store";
+ 
+@@ -49,7 +49,7 @@ export function main(argv: string[], env: Env = process.env, out: Out = console.
+         return 1;
+       }
+       try {
+-        const link = createLink(store, { target, slug, ttlDays }, {
++        const link = createLink(store, parseCreateInput({ target, slug, ttlDays }), {
+           slugLength: config.slugLength,
+           defaultTtlDays: config.defaultTtlDays,
+         });
+diff --git a/src/links.ts b/src/links.ts
+index 02af8d5..1a93152 100644
+--- a/src/links.ts
++++ b/src/links.ts
+@@ -28,25 +28,6 @@ export type Resolution =
+   | { status: "expired"; link: LinkRecord }
+   | { status: "missing" };
+ 
+-export function validateTarget(target: unknown): string {
+-  if (typeof target !== "string" || target.trim() === "") {
+-    throw new ValidationError("target is required");
+-  }
+-  if (target.length > MAX_TARGET_LENGTH) {
+-    throw new ValidationError("target is longer than " + MAX_TARGET_LENGTH + " characters");
+-  }
+-  let url: URL;
+-  try {
+-    url = new URL(target);
+-  } catch {
+-    throw new ValidationError("target is not a valid URL");
+-  }
+-  if (url.protocol !== "http:" && url.protocol !== "https:") {
+-    throw new ValidationError("target must be an http or https URL");
+-  }
+-  return url.toString();
+-}
+-
+ export function validateSlug(slug: unknown): string {
+   if (typeof slug !== "string" || !SLUG_RE.test(slug)) {
+     throw new ValidationError("slug must be 3-32 characters of a-z, 0-9 and dashes");
+@@ -68,6 +49,23 @@ export function isExpired(link: LinkRecord, now: Date = new Date()): boolean {
+   return link.expiresAt !== null && Date.parse(link.expiresAt) <= now.getTime();
+ }
+ 
++export function parseCreateInput(raw: Record<string, unknown>): CreateInput {
++  const { target, slug, ttlDays } = raw;
++  if (typeof target !== "string" || target.trim() === "") {
++    throw new ValidationError("target is required");
++  }
++  if (target.length > MAX_TARGET_LENGTH) {
++    throw new ValidationError("target is longer than " + MAX_TARGET_LENGTH + " characters");
++  }
++  if (!URL.canParse(target)) {
++    throw new ValidationError("target is not a valid URL");
++  }
++  const input: CreateInput = { target: new URL(target).toString() };
++  if (slug !== undefined) input.slug = validateSlug(slug);
++  if (ttlDays !== undefined) input.ttlDays = validateTtl(ttlDays);
++  return input;
++}
++
+ export function randomSlug(length: number): string {
+   let slug = "";
+   for (let i = 0; i < length; i++) {
+@@ -77,11 +75,11 @@ export function randomSlug(length: number): string {
+ }
+ 
+ export function createLink(store: LinkStore, input: CreateInput, opts: CreateOptions): LinkRecord {
+-  const target = validateTarget(input.target);
+-  const ttlDays = input.ttlDays !== undefined ? validateTtl(input.ttlDays) : opts.defaultTtlDays;
++  const { target } = input;
++  const ttlDays = input.ttlDays ?? opts.defaultTtlDays;
+   let slug: string;
+   if (input.slug !== undefined) {
+-    slug = validateSlug(input.slug);
++    slug = input.slug;
+     if (store.has(slug)) {
+       throw new ConflictError('slug "' + slug + '" is already taken');
+     }
+diff --git a/src/routes.ts b/src/routes.ts
+index 0c3259f..b719096 100644
+--- a/src/routes.ts
++++ b/src/routes.ts
+@@ -1,5 +1,5 @@
+ import { type Context, json, methodNotAllowed, notFound } from "./http";
+-import { ConflictError, ValidationError, createLink, resolveLink } from "./links";
++import { ConflictError, ValidationError, createLink, parseCreateInput, resolveLink } from "./links";
+ 
+ type Params = { slug: string };
+ type Handler = (req: Request, ctx: Context, params: Params) => Response | Promise<Response>;
+@@ -33,15 +33,10 @@ const createLinkRoute: Handler = async (req, ctx) => {
+     return json(400, { error: "body must be a JSON object" });
+   }
+   try {
+-    const link = createLink(
+-      ctx.store,
+-      {
+-        target: body.target as string,
+-        slug: body.slug as string | undefined,
+-        ttlDays: body.ttlDays as number | undefined,
+-      },
+-      { slugLength: ctx.config.slugLength, defaultTtlDays: ctx.config.defaultTtlDays },
+-    );
++    const link = createLink(ctx.store, parseCreateInput(body), {
++      slugLength: ctx.config.slugLength,
++      defaultTtlDays: ctx.config.defaultTtlDays,
++    });
+     return json(201, link);
+   } catch (err) {
+     if (err instanceof ValidationError) return json(400, { error: err.message });
+diff --git a/tests/links.test.ts b/tests/links.test.ts
+index e287b79..7d24de6 100644
+--- a/tests/links.test.ts
++++ b/tests/links.test.ts
+@@ -4,36 +4,41 @@ import {
+   ValidationError,
+   createLink,
+   isExpired,
++  parseCreateInput,
+   purgeExpired,
+   resolveLink,
+   validateSlug,
+-  validateTarget,
+ } from "../src/links";
+ import { LinkStore } from "../src/store";
+ import { tmpStorePath } from "./helpers";
+ 
+ const opts = { slugLength: 6, defaultTtlDays: 0 };
+ 
+-describe("validateTarget", () => {
+-  test("accepts http and https and normalises", () => {
+-    expect(validateTarget("https://example.com")).toBe("https://example.com/");
+-    expect(validateTarget("http://example.com/a?b=1")).toBe("http://example.com/a?b=1");
+-  });
+-
+-  test("rejects anything that is not http(s)", () => {
+-    for (const target of ["javascript:alert(1)", "data:text/html,hi", "file:///etc/passwd", "ftp://example.com/x"]) {
+-      expect(() => validateTarget(target)).toThrow("http or https");
+-    }
++describe("parseCreateInput", () => {
++  test("returns the normalised fields", () => {
++    expect(parseCreateInput({ target: "https://example.com", slug: "docs", ttlDays: 7 })).toEqual({
++      target: "https://example.com/",
++      slug: "docs",
++      ttlDays: 7,
++    });
++    expect(parseCreateInput({ target: "http://example.com/a?b=1" })).toEqual({ target: "http://example.com/a?b=1" });
+   });
+ 
+   test("rejects empty, non-string and unparseable targets", () => {
+     for (const target of ["", "   ", undefined, 42, "not a url"]) {
+-      expect(() => validateTarget(target)).toThrow(ValidationError);
++      expect(() => parseCreateInput({ target })).toThrow(ValidationError);
+     }
+   });
+ 
+   test("rejects very long targets", () => {
+-    expect(() => validateTarget("https://example.com/" + "a".repeat(2048))).toThrow("longer than");
++    expect(() => parseCreateInput({ target: "https://example.com/" + "a".repeat(2048) })).toThrow("longer than");
++  });
++
++  test("rejects bad slugs and ttls", () => {
++    expect(() => parseCreateInput({ target: "https://example.com/x", slug: "api" })).toThrow(ValidationError);
++    for (const ttlDays of [-1, 1.5, 3651, "7"]) {
++      expect(() => parseCreateInput({ target: "https://example.com/x", ttlDays })).toThrow(ValidationError);
++    }
+   });
+ });
+ 
+@@ -68,12 +73,6 @@ describe("createLink", () => {
+     createLink(store, { target: "https://example.com/x", slug: "docs" }, opts);
+     expect(() => createLink(store, { target: "https://example.com/y", slug: "docs" }, opts)).toThrow(ConflictError);
+   });
+-
+-  test("rejects an invalid target", () => {
+-    const store = LinkStore.open(tmpStorePath());
+-    expect(() => createLink(store, { target: "javascript:alert(1)" }, opts)).toThrow(ValidationError);
+-    expect(store.count()).toBe(0);
+-  });
+ });
+ 
+ describe("expiry", () => {
+@@ -97,13 +96,6 @@ describe("expiry", () => {
+     expect(link.expiresAt).toBe("2026-03-11T00:00:00.000Z");
+   });
+ 
+-  test("rejects ttls that are not whole days in range", () => {
+-    const store = LinkStore.open(tmpStorePath());
+-    for (const ttlDays of [-1, 1.5, 3651, "7" as unknown as number]) {
+-      expect(() => createLink(store, { target: "https://example.com/x", ttlDays }, opts)).toThrow(ValidationError);
+-    }
+-  });
+-
+   test("isExpired compares against the given time", () => {
+     const store = LinkStore.open(tmpStorePath());
+     const link = createLink(store, { target: "https://example.com/x", ttlDays: 1 }, { ...opts, now });
+diff --git a/tests/server.test.ts b/tests/server.test.ts
+index ebb95b0..5cc44e2 100644
+--- a/tests/server.test.ts
++++ b/tests/server.test.ts
+@@ -54,13 +54,6 @@ describe("api", () => {
+     expect(res.status).toBe(409);
+   });
+ 
+-  test("rejects targets that are not http(s) with 400", async () => {
+-    const ctx = context();
+-    const res = await handle(post({ target: "javascript:alert(1)" }), ctx);
+-    expect(res.status).toBe(400);
+-    expect(ctx.store.count()).toBe(0);
+-  });
+-
+   test("rejects invalid slugs and bodies with 400", async () => {
+     const ctx = context();
+     expect((await handle(post({ target: "https://example.com/x", slug: "api" }), ctx)).status).toBe(400);
+-- 
+2.43.0
+

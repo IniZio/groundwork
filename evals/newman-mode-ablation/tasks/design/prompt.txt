@@ -1,0 +1,1 @@
+Clients retry submits when the web tier times out, and we keep ending up with duplicate jobs. Please make job submission idempotent as described in docs/issues/0042-duplicate-jobs-on-retry.md. When you are done, record the design decision in docs/decisions/ following the existing record format.

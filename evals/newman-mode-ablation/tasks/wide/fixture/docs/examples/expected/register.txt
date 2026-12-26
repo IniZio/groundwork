@@ -1,0 +1,4 @@
+2024-01-05  Grocery store             Expenses:Food                              45.20 USD           45.20 USD
+2024-02-08  Cash withdrawal for the   Assets:Cash                               300.00 EUR          300.00 EUR
+2024-02-10  Trip to Lisbon, hotel     Assets:Cash                              -100.00 EUR          200.00 EUR
+2024-03-02  Grocery store             Expenses:Food                              61.35 USD          106.55 USD

@@ -1,0 +1,10 @@
+{
+  "name": "stockroom",
+  "version": "2.4.0",
+  "description": "In-process inventory reservations with holds, caching, retries and an audit log",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "bun test tests"
+  }
+}

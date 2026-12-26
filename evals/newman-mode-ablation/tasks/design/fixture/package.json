@@ -1,0 +1,13 @@
+{
+  "name": "jobq",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "description": "File-backed job queue shared by several worker processes",
+  "scripts": {
+    "test": "bun test"
+  },
+  "bin": {
+    "jobq": "src/cli.ts"
+  }
+}

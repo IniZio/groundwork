@@ -1,0 +1,30 @@
+{
+  "rows": [
+    {
+      "account": "Assets",
+      "commodity": "USD",
+      "amount": "14083.45"
+    },
+    {
+      "account": "Assets:Cash",
+      "commodity": "USD",
+      "amount": "220.00"
+    },
+    {
+      "account": "Assets:Checking",
+      "commodity": "USD",
+      "amount": "3863.45"
+    },
+    {
+      "account": "Assets:Savings",
+      "commodity": "USD",
+      "amount": "10000.00"
+    }
+  ],
+  "totals": [
+    {
+      "commodity": "USD",
+      "amount": "14083.45"
+    }
+  ]
+}

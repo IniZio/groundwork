@@ -1,0 +1,96 @@
+From fbb9de690a368317688df8d7f29ce2f5e5940779 Mon Sep 17 00:00:00 2001
+From: Dana Okafor <dana@hoplink.example>
+Date: Fri, 18 Dec 2026 16:05:30 +0800
+Subject: [PATCH 7/7] docs, changelog, bump to 1.5.0
+
+---
+ CHANGELOG.md   |    7 +++++++
+ docs/API.md    |   12 +++++++++---
+ docs/DEPLOY.md |    5 +++++
+ package.json   |    2 +-
+ 4 files changed, 22 insertions(+), 4 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 14d26dd..89a2e42 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,12 @@
+ # Changelog
+ 
++## 1.5.0
++
++- Link expiry: `ttlDays` in the API, `--ttl` on the CLI. Expired links answer `410`.
++- `purge` command to delete expired links.
++- New links file format. Run `bun run migrate` once.
++- Existing links and existing API callers are not affected.
++
+ ## 1.4.2
+ 
+ - HEAD requests on a short link redirect like GET.
+diff --git a/docs/API.md b/docs/API.md
+index 27cf185..3322988 100644
+--- a/docs/API.md
++++ b/docs/API.md
+@@ -8,7 +8,10 @@ All bodies are JSON.
+ 
+ ## `POST /api/links`
+ 
+-Body: `{ "target": "<url>", "slug": "<optional custom slug>" }`.
++Body: `{ "target": "<url>", "slug": "<optional custom slug>", "ttlDays": <optional days> }`.
++
++`ttlDays` is a whole number of days from 0 to 3650. `0` means the link never
++expires. When it is left out, the server's `DEFAULT_TTL_DAYS` applies.
+ 
+ - `201` with the link record.
+ - `400` when the target or slug is invalid.
+@@ -25,7 +28,8 @@ Body: `{ "target": "<url>", "slug": "<optional custom slug>" }`.
+ ## `GET /<slug>`
+ 
+ Redirects to the target (`301` unless `REDIRECT_STATUS=302`) and counts a hit.
+-`404` when there is no such link. `HEAD` behaves the same.
++`404` when there is no such link, `410` when the link has expired (no hit is
++counted). `HEAD` behaves the same.
+ 
+ ## Link record
+ 
+@@ -34,6 +38,8 @@ Redirects to the target (`301` unless `REDIRECT_STATUS=302`) and counts a hit.
+   "slug": "docs",
+   "target": "https://example.com/a/long/path",
+   "createdAt": "2026-03-01T09:30:00.000Z",
+-  "hits": 12
++  "hits": 12,
++  "expiresAt": "2026-06-01T09:30:00.000Z"
+ }
+ ```
++`expiresAt` is `null` for a link that never expires.
+diff --git a/docs/DEPLOY.md b/docs/DEPLOY.md
+index 6369ac5..f11f004 100644
+--- a/docs/DEPLOY.md
++++ b/docs/DEPLOY.md
+@@ -17,6 +17,11 @@ Restart=always
+ 2. `sudo systemctl restart hoplink`
+ 3. `curl -s localhost:8080/health` and check that `links` is the number you expect.
+ 
++### Upgrading to 1.5
++
++1.5 changes the format of the links file. After the upgrade, run
++`bun run migrate` once on the host.
++
+ ## Rollback
+ 
+ Check out the previous tag and restart the unit. The links file is compatible
+diff --git a/package.json b/package.json
+index c9afd16..518f702 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "hoplink",
+-  "version": "1.4.2",
++  "version": "1.5.0",
+   "private": true,
+   "type": "module",
+   "scripts": {
+-- 
+2.43.0
+

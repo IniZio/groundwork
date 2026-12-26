@@ -1,0 +1,205 @@
+From b579a00d4a0028df4226591f3c6ac33ae6e5b749 Mon Sep 17 00:00:00 2001
+From: Dana Okafor <dana@hoplink.example>
+Date: Tue, 8 Dec 2026 10:12:44 +0800
+Subject: [PATCH 1/7] store: versioned file format (v2)
+
+The links file was a bare JSON array. That leaves no room for per-file
+metadata and makes every lookup a linear scan. It is now
+
+    { "version": 2, "links": { "<slug>": { ...record } } }
+
+and every record carries expiresAt. It is always null for now; the expiry
+work that uses it follows.
+
+LinkStore.open no longer swallows problems. A file that is not valid JSON,
+or is not a version 2 file, raises instead of being read as an empty store.
+The old behaviour could turn a truncated file into zero links without a
+word.
+
+list order is now creation time, then slug.
+---
+ src/links.ts        |    2 +-
+ src/store.ts        |   49 ++++++++++++++++++++++++++++++-------------------
+ tests/store.test.ts |   27 +++++++++++++++++++++------
+ 3 files changed, 52 insertions(+), 26 deletions(-)
+
+diff --git a/src/links.ts b/src/links.ts
+index f8a9455..232adcb 100644
+--- a/src/links.ts
++++ b/src/links.ts
+@@ -69,7 +69,7 @@ export function createLink(store: LinkStore, input: CreateInput, opts: CreateOpt
+     } while (store.has(slug));
+   }
+   const now = opts.now ?? new Date();
+-  const record: LinkRecord = { slug, target, createdAt: now.toISOString(), hits: 0 };
++  const record: LinkRecord = { slug, target, createdAt: now.toISOString(), hits: 0, expiresAt: null };
+   store.insert(record);
+   return record;
+ }
+diff --git a/src/store.ts b/src/store.ts
+index 9b12742..a3571b7 100644
+--- a/src/store.ts
++++ b/src/store.ts
+@@ -1,63 +1,73 @@
+ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+ import { dirname } from "node:path";
+ 
++export const STORE_VERSION = 2;
++
+ export interface LinkRecord {
+   slug: string;
+   target: string;
+   createdAt: string;
+   hits: number;
++  expiresAt: string | null;
+ }
+ 
++interface StoreFile {
++  version: number;
++  links: Record<string, LinkRecord>;
++}
++
++export class StoreVersionError extends Error {}
++
+ export class LinkStore {
+-  private links: LinkRecord[] = [];
++  private links = new Map<string, LinkRecord>();
+ 
+   private constructor(private readonly path: string) {}
+ 
+   static open(path: string): LinkStore {
+     const store = new LinkStore(path);
+-    if (existsSync(path)) {
+-      let raw: unknown;
+-      try {
+-        raw = JSON.parse(readFileSync(path, "utf8"));
+-      } catch {
+-        raw = [];
+-      }
+-      store.links = Array.isArray(raw) ? (raw as LinkRecord[]) : [];
++    if (!existsSync(path)) return store;
++    const raw = JSON.parse(readFileSync(path, "utf8"));
++    if (raw === null || typeof raw !== "object" || Array.isArray(raw) || raw.version !== STORE_VERSION) {
++      throw new StoreVersionError(path + " is not a version " + STORE_VERSION + " links file");
++    }
++    const file = raw as StoreFile;
++    for (const record of Object.values(file.links ?? {})) {
++      store.links.set(record.slug, record);
+     }
+     return store;
+   }
+ 
+   get(slug: string): LinkRecord | undefined {
+-    return this.links.find((link) => link.slug === slug);
++    return this.links.get(slug);
+   }
+ 
+   has(slug: string): boolean {
+-    return this.get(slug) !== undefined;
++    return this.links.has(slug);
+   }
+ 
+   all(): LinkRecord[] {
+-    return this.links.map((link) => ({ ...link }));
++    return [...this.links.values()]
++      .map((link) => ({ ...link }))
++      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.slug.localeCompare(b.slug));
+   }
+ 
+   count(): number {
+-    return this.links.length;
++    return this.links.size;
+   }
+ 
+   insert(record: LinkRecord): void {
+-    this.links.push({ ...record });
++    this.links.set(record.slug, { ...record });
+     this.save();
+   }
+ 
+   remove(slug: string): boolean {
+-    const index = this.links.findIndex((link) => link.slug === slug);
+-    if (index === -1) return false;
+-    this.links.splice(index, 1);
++    if (!this.links.delete(slug)) return false;
+     this.save();
+     return true;
+   }
+ 
+   recordHit(slug: string): void {
+-    const link = this.get(slug);
++    const link = this.links.get(slug);
+     if (!link) return;
+     link.hits += 1;
+     this.save();
+@@ -65,8 +75,9 @@ export class LinkStore {
+ 
+   private save(): void {
+     mkdirSync(dirname(this.path), { recursive: true });
++    const file: StoreFile = { version: STORE_VERSION, links: Object.fromEntries(this.links) };
+     const tmp = this.path + ".tmp";
+-    writeFileSync(tmp, JSON.stringify(this.links, null, 2) + "\n");
++    writeFileSync(tmp, JSON.stringify(file, null, 2) + "\n");
+     renameSync(tmp, this.path);
+   }
+ }
+diff --git a/tests/store.test.ts b/tests/store.test.ts
+index 79f508a..d174597 100644
+--- a/tests/store.test.ts
++++ b/tests/store.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, test } from "bun:test";
+ import { readFileSync, writeFileSync } from "node:fs";
+-import { LinkStore } from "../src/store";
++import { LinkStore, StoreVersionError } from "../src/store";
+ import { tmpStorePath } from "./helpers";
+ 
+ const record = (slug: string) => ({
+@@ -8,6 +8,7 @@ const record = (slug: string) => ({
+   target: "https://example.com/" + slug,
+   createdAt: "2026-01-01T00:00:00.000Z",
+   hits: 0,
++  expiresAt: null,
+ });
+ 
+ describe("LinkStore", () => {
+@@ -43,17 +44,31 @@ describe("LinkStore", () => {
+     expect(LinkStore.open(path).get("abc")?.hits).toBe(2);
+   });
+ 
+-  test("writes a JSON array of records", () => {
++  test("writes a versioned file keyed by slug", () => {
+     const path = tmpStorePath();
+     LinkStore.open(path).insert(record("abc"));
+-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual([record("abc")]);
++    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ version: 2, links: { abc: record("abc") } });
+   });
+ 
+-  test("treats a file it cannot read as an empty store", () => {
++  test("lists by creation time, then slug", () => {
++    const store = LinkStore.open(tmpStorePath());
++    store.insert({ ...record("zzz"), createdAt: "2026-01-01T00:00:00.000Z" });
++    store.insert({ ...record("bbb"), createdAt: "2026-02-01T00:00:00.000Z" });
++    store.insert({ ...record("aaa"), createdAt: "2026-02-01T00:00:00.000Z" });
++    expect(store.all().map((link) => link.slug)).toEqual(["zzz", "aaa", "bbb"]);
++  });
++
++  test("refuses a version 1 file", () => {
++    const path = tmpStorePath();
++    writeFileSync(path, JSON.stringify([{ slug: "abc", target: "https://example.com/abc", createdAt: "2026-01-01T00:00:00.000Z", hits: 3 }]));
++    expect(() => LinkStore.open(path)).toThrow(StoreVersionError);
++  });
++
++  test("refuses a file it cannot read", () => {
+     const path = tmpStorePath();
+     writeFileSync(path, "{ not json");
+-    expect(LinkStore.open(path).count()).toBe(0);
++    expect(() => LinkStore.open(path)).toThrow();
+     writeFileSync(path, JSON.stringify({ unexpected: true }));
+-    expect(LinkStore.open(path).count()).toBe(0);
++    expect(() => LinkStore.open(path)).toThrow(StoreVersionError);
+   });
+ });
+-- 
+2.43.0
+

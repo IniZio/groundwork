@@ -1,0 +1,269 @@
+From 6a27f73047de24522154a86a9c2eea5e84a014e5 Mon Sep 17 00:00:00 2001
+From: Dana Okafor <dana@hoplink.example>
+Date: Mon, 14 Dec 2026 15:22:08 +0800
+Subject: [PATCH 5/7] cli: --ttl flag and purge command
+
+add takes --ttl <days> and prints the expiry. list shows an expiry column.
+purge deletes the links that have expired; until then they stay in the
+file and answer 410.
+
+Also tidied the env parsing in config.ts while I was in there.
+---
+ README.md            |    7 +++++++
+ src/cli.ts           |   24 ++++++++++++++++--------
+ src/config.ts        |   27 ++++++++++++---------------
+ src/links.ts         |    8 ++++++++
+ tests/cli.test.ts    |   27 ++++++++++++++++++++++++++-
+ tests/config.test.ts |    2 +-
+ tests/links.test.ts  |   13 +++++++++++++
+ 7 files changed, 83 insertions(+), 25 deletions(-)
+
+diff --git a/README.md b/README.md
+index 5d2937c..e643339 100644
+--- a/README.md
++++ b/README.md
+@@ -8,8 +8,10 @@ It serves the short links for the docs site and the support macros.
+ ```
+ bun src/cli.ts serve
+ bun src/cli.ts add https://example.com/a/long/path --slug docs
++bun src/cli.ts add https://example.com/spring-sale --ttl 14
+ bun src/cli.ts list
+ bun src/cli.ts rm docs
++bun src/cli.ts purge
+ ```
+ 
+ `serve` starts the HTTP server (see [docs/API.md](docs/API.md)). The other
+@@ -34,6 +36,11 @@ API). After that time the short URL stops redirecting and answers `410 Gone`.
+ Links created without `ttlDays` get `DEFAULT_TTL_DAYS`; with the default of `0`
+ they never expire, which is how every link behaved before expiry existed.
+ 
++
++An expired link stays in the file, and in `GET /api/links`, until somebody
++deletes it. `purge` deletes every expired link in one go; after that the slug
++answers `404` and can be created again.
++
+ ## Rules
+ 
+ - Only `http://` and `https://` targets are accepted. Anything else
+diff --git a/src/cli.ts b/src/cli.ts
+index 4b96ae1..19763fe 100644
+--- a/src/cli.ts
++++ b/src/cli.ts
+@@ -1,5 +1,5 @@
+ import { loadConfig } from "./config";
+-import { ConflictError, ValidationError, createLink } from "./links";
++import { ConflictError, ValidationError, createLink, purgeExpired } from "./links";
+ import { serve } from "./server";
+ import { LinkStore } from "./store";
+ 
+@@ -9,10 +9,11 @@ type Out = (line: string) => void;
+ const USAGE = [
+   "usage: hoplink <command>",
+   "",
+-  "  serve                      start the HTTP server",
+-  "  add <url> [--slug <slug>]  create a short link",
+-  "  list                       list all links",
+-  "  rm <slug>                  delete a link",
++  "  serve                                     start the HTTP server",
++  "  add <url> [--slug <slug>] [--ttl <days>]  create a short link",
++  "  list                                      list all links",
++  "  rm <slug>                                 delete a link",
++  "  purge                                     delete links that have expired",
+ ].join("\n");
+ 
+ function flag(args: string[], name: string): string | undefined {
+@@ -40,17 +41,19 @@ export function main(argv: string[], env: Env = process.env, out: Out = console.
+     }
+     case "add": {
+       const slug = flag(args, "--slug");
++      const ttl = flag(args, "--ttl");
++      const ttlDays = ttl === undefined ? undefined : Number(ttl);
+       const target = args[0];
+       if (!target) {
+         out("add: missing <url>");
+         return 1;
+       }
+       try {
+-        const link = createLink(store, { target, slug }, {
++        const link = createLink(store, { target, slug, ttlDays }, {
+           slugLength: config.slugLength,
+           defaultTtlDays: config.defaultTtlDays,
+         });
+-        out(link.slug + " -> " + link.target);
++        out(link.slug + " -> " + link.target + (link.expiresAt ? " (expires " + link.expiresAt + ")" : ""));
+         return 0;
+       } catch (err) {
+         if (err instanceof ValidationError || err instanceof ConflictError) {
+@@ -62,7 +65,7 @@ export function main(argv: string[], env: Env = process.env, out: Out = console.
+     }
+     case "list": {
+       for (const link of store.all()) {
+-        out(link.slug + "\t" + link.hits + "\t" + link.target);
++        out(link.slug + "\t" + link.hits + "\t" + (link.expiresAt ?? "never") + "\t" + link.target);
+       }
+       return 0;
+     }
+@@ -75,6 +78,11 @@ export function main(argv: string[], env: Env = process.env, out: Out = console.
+       out("removed " + slug);
+       return 0;
+     }
++    case "purge": {
++      const purged = purgeExpired(store);
++      out("purged " + purged + " expired link" + (purged === 1 ? "" : "s"));
++      return 0;
++    }
+     default:
+       out("unknown command: " + command);
+       out(USAGE);
+diff --git a/src/config.ts b/src/config.ts
+index dcc77a6..3dd72cb 100644
+--- a/src/config.ts
++++ b/src/config.ts
+@@ -8,24 +8,21 @@ export interface Config {
+ 
+ type Env = Record<string, string | undefined>;
+ 
++function intEnv(env: Env, name: string, fallback: number, min: number, max: number): number {
++  const raw = env[name];
++  const value = raw ? Number.parseInt(raw, 10) : fallback;
++  if (!Number.isInteger(value) || value < min || value > max) {
++    throw new Error(name + " must be " + min + "-" + max + ', got "' + raw + '"');
++  }
++  return value;
++}
++
+ export function loadConfig(env: Env = process.env): Config {
+-  const port = env.PORT ? Number.parseInt(env.PORT, 10) : 8080;
+-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+-    throw new Error('PORT must be 1-65535, got "' + env.PORT + '"');
+-  }
+-  const slugLength = env.SLUG_LENGTH ? Number.parseInt(env.SLUG_LENGTH, 10) : 6;
+-  if (!Number.isInteger(slugLength) || slugLength < 4 || slugLength > 16) {
+-    throw new Error('SLUG_LENGTH must be 4-16, got "' + env.SLUG_LENGTH + '"');
+-  }
+-  const defaultTtlDays = env.DEFAULT_TTL_DAYS ? Number.parseInt(env.DEFAULT_TTL_DAYS, 10) : 0;
+-  if (!Number.isInteger(defaultTtlDays) || defaultTtlDays < 0 || defaultTtlDays > 3650) {
+-    throw new Error('DEFAULT_TTL_DAYS must be 0-3650, got "' + env.DEFAULT_TTL_DAYS + '"');
+-  }
+   return {
+     storePath: env.LINKS_FILE ?? "./data/links.json",
+-    port,
+-    slugLength,
++    port: intEnv(env, "PORT", 8080, 1, 65535),
++    slugLength: intEnv(env, "SLUG_LENGTH", 6, 4, 16),
+     redirectStatus: env.REDIRECT_STATUS === "302" ? 302 : 301,
+-    defaultTtlDays,
++    defaultTtlDays: intEnv(env, "DEFAULT_TTL_DAYS", 30, 0, 3650),
+   };
+ }
+diff --git a/src/links.ts b/src/links.ts
+index 1cf5f71..02af8d5 100644
+--- a/src/links.ts
++++ b/src/links.ts
+@@ -104,3 +104,11 @@ export function resolveLink(store: LinkStore, slug: string, now: Date = new Date
+   store.recordHit(slug);
+   return { status: "found", link };
+ }
++
++export function purgeExpired(store: LinkStore, now: Date = new Date()): number {
++  let purged = 0;
++  for (const link of store.all()) {
++    if (isExpired(link, now) && store.remove(link.slug)) purged += 1;
++  }
++  return purged;
++}
+diff --git a/tests/cli.test.ts b/tests/cli.test.ts
+index 19f7774..1c6fe96 100644
+--- a/tests/cli.test.ts
++++ b/tests/cli.test.ts
+@@ -1,5 +1,7 @@
+ import { describe, expect, test } from "bun:test";
+ import { main } from "../src/cli";
++import { createLink } from "../src/links";
++import { LinkStore } from "../src/store";
+ import { tmpStorePath } from "./helpers";
+ 
+ function run(args: string[], env: Record<string, string>) {
+@@ -10,7 +12,7 @@ function run(args: string[], env: Record<string, string>) {
+ 
+ describe("cli", () => {
+   test("add then list", () => {
+-    const env = { LINKS_FILE: tmpStorePath() };
++    const env = { LINKS_FILE: tmpStorePath(), DEFAULT_TTL_DAYS: "0" };
+     const added = run(["add", "https://example.com/x", "--slug", "docs"], env);
+     expect(added.code).toBe(0);
+     expect(added.lines).toEqual(["docs -> https://example.com/x"]);
+@@ -35,6 +37,29 @@ describe("cli", () => {
+     expect(run(["add", "https://example.com/y", "--slug", "docs"], env).code).toBe(1);
+   });
+ 
++  test("add --ttl sets an expiry and list shows it", () => {
++    const env = { LINKS_FILE: tmpStorePath(), DEFAULT_TTL_DAYS: "0" };
++    const added = run(["add", "https://example.com/x", "--slug", "sale", "--ttl", "14"], env);
++    expect(added.code).toBe(0);
++    expect(added.lines[0]).toMatch(/^sale -> https:\/\/example\.com\/x \(expires \d{4}-/);
++    run(["add", "https://example.com/y", "--slug", "docs"], env);
++    const listed = run(["list"], env).lines;
++    expect(listed.find((line) => line.startsWith("docs"))).toContain("never");
++    expect(listed.find((line) => line.startsWith("sale"))).not.toContain("never");
++    expect(run(["add", "https://example.com/z", "--ttl", "soon"], env).code).toBe(1);
++  });
++
++  test("purge deletes expired links", () => {
++    const env = { LINKS_FILE: tmpStorePath() };
++    const store = LinkStore.open(env.LINKS_FILE);
++    const created = new Date("2026-01-01T00:00:00.000Z");
++    createLink(store, { target: "https://example.com/a", slug: "old", ttlDays: 1 }, { slugLength: 6, defaultTtlDays: 0, now: created });
++    createLink(store, { target: "https://example.com/b", slug: "keep" }, { slugLength: 6, defaultTtlDays: 0, now: created });
++    expect(run(["purge"], env).lines).toEqual(["purged 1 expired link"]);
++    expect(run(["purge"], env).lines).toEqual(["purged 0 expired links"]);
++    expect(run(["list"], env).lines).toHaveLength(1);
++  });
++
+   test("rm", () => {
+     const env = { LINKS_FILE: tmpStorePath() };
+     run(["add", "https://example.com/x", "--slug", "docs"], env);
+diff --git a/tests/config.test.ts b/tests/config.test.ts
+index ef4c2b7..7c60407 100644
+--- a/tests/config.test.ts
++++ b/tests/config.test.ts
+@@ -8,7 +8,7 @@ describe("loadConfig", () => {
+       port: 8080,
+       slugLength: 6,
+       redirectStatus: 301,
+-      defaultTtlDays: 0,
++      defaultTtlDays: 30,
+     });
+   });
+ 
+diff --git a/tests/links.test.ts b/tests/links.test.ts
+index e5e700e..e287b79 100644
+--- a/tests/links.test.ts
++++ b/tests/links.test.ts
+@@ -4,6 +4,7 @@ import {
+   ValidationError,
+   createLink,
+   isExpired,
++  purgeExpired,
+   resolveLink,
+   validateSlug,
+   validateTarget,
+@@ -131,3 +132,15 @@ describe("resolveLink", () => {
+     expect(store.get("old")?.hits).toBe(0);
+   });
+ });
++
++describe("purgeExpired", () => {
++  test("removes only the links that have expired", () => {
++    const store = LinkStore.open(tmpStorePath());
++    const created = new Date("2026-01-01T00:00:00.000Z");
++    createLink(store, { target: "https://example.com/a", slug: "short", ttlDays: 1 }, { ...opts, now: created });
++    createLink(store, { target: "https://example.com/b", slug: "long", ttlDays: 90 }, { ...opts, now: created });
++    createLink(store, { target: "https://example.com/c", slug: "forever" }, { ...opts, now: created });
++    expect(purgeExpired(store, new Date("2026-01-10T00:00:00.000Z"))).toBe(1);
++    expect(store.all().map((link) => link.slug).sort()).toEqual(["forever", "long"]);
++  });
++});
+-- 
+2.43.0
+

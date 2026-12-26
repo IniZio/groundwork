@@ -1,0 +1,1 @@
+ledger: broken.journal:6: invalid amount

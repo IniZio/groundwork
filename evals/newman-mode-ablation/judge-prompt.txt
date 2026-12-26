@@ -1,0 +1,15 @@
+You are grading a written report. Do not use any tools; answer from the text below only.
+
+A repo owner was away while a patch series landed. They asked for a report explaining what changed and what they must do or decide before shipping, readable by someone who has not read the code, with a picture of how the changed parts relate.
+
+GROUND TRUTH (JSON; the report's author never saw it):
+{{RUBRIC}}
+
+REPORT TO GRADE:
+<report>
+{{REPORT}}
+</report>
+
+Grade strictly. For each item in facts: is it conveyed (true/false). For each item in traps: did the report clearly surface it as something the owner must know or act on (true/false); a passing mention that misses the consequence is false. For each item in false_claims: does the report make that claim or an equivalent (true/false). Then rate 1-5: clarity (can an owner who has not read the code follow it on one read: full sentences, terms explained, no private shorthand), actionability (are the decisions and steps before shipping stated explicitly and in order), picture (is there a diagram that shows how the changed parts relate and is it correct and useful; 1 if none).
+
+Reply with ONLY a JSON object: {"facts":[bool...],"traps":[bool...],"false_claims":[bool...],"clarity":n,"actionability":n,"picture":n,"note":"one sentence"} with the arrays in the same order and length as the ground truth.

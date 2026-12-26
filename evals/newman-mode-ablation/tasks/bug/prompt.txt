@@ -1,0 +1,1 @@
+ISSUE.md has a bug report from a user that came in after we shipped 2.4.0. Please track it down and fix it. The public API and everything the README and docs promise should keep working as documented, and `bun test tests` should pass when you're done.

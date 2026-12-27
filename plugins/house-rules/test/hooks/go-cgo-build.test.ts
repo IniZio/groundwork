@@ -55,7 +55,7 @@ describe("go-cgo-build: mixed preamble survives autoFix and go build", () => {
       const buildResult = spawnSync(goPath, ["build", "."], {
         cwd: tmpDir,
         encoding: "utf8",
-        env: { ...process.env, CGO_ENABLED: "1" },
+        env: { ...process.env, CGO_ENABLED: "1", GOCACHE: join(tmpDir, ".gocache") },
       });
       if (buildResult.status !== 0) {
         throw new Error(`go build failed:\n${buildResult.stderr}\n\nfixed source:\n${r.fixed}`);
@@ -65,11 +65,11 @@ describe("go-cgo-build: mixed preamble survives autoFix and go build", () => {
       const vetResult = spawnSync(goPath, ["vet", "."], {
         cwd: tmpDir,
         encoding: "utf8",
-        env: { ...process.env, CGO_ENABLED: "1" },
+        env: { ...process.env, CGO_ENABLED: "1", GOCACHE: join(tmpDir, ".gocache") },
       });
       expect(vetResult.status).toBe(0);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 });

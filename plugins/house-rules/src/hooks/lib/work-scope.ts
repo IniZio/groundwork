@@ -122,6 +122,22 @@ interface AgentTouches {
   dirs: Set<string>;
   /** the text of every Bash command */
   commands: string[];
+  /** every Bash command and tool_use file_path this agent sent, joined: what it names, never what tools answered */
+  inputText: string;
+}
+
+/** How a file entered an agent's scope, weakest first. */
+const ATTRIBUTIONS = ["window", "command", "edit"] as const;
+export type Attribution = (typeof ATTRIBUTIONS)[number];
+
+function claim(into: Map<string, Attribution>, file: string, how: Attribution): void {
+  const prev = into.get(file);
+  if (prev === undefined || ATTRIBUTIONS.indexOf(how) > ATTRIBUTIONS.indexOf(prev)) into.set(file, how);
+}
+
+function names(t: AgentTouches, file: string): boolean {
+  const base = path.basename(file).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^\\w.-])${base}(?![\\w-])`).test(t.inputText);
 }
 
 const WINDOW_SLACK_MS = 1000;
@@ -140,7 +156,8 @@ function cdTargets(cmd: string, cwd: string): string[] {
 }
 
 function scanTranscript(entries: Iterable<TranscriptEntry>): AgentTouches {
-  const touches: AgentTouches = { edited: new Set(), parsed: new Set(), windows: [], dirs: new Set(), commands: [] };
+  const touches: AgentTouches = { edited: new Set(), parsed: new Set(), windows: [], dirs: new Set(), commands: [], inputText: "" };
+  const named: string[] = [];
   const pending = new Map<string, { dirs: string[]; start: number }>();
   for (const entry of entries) {
     for (const blk of entry.blocks) {
@@ -150,12 +167,14 @@ function scanTranscript(entries: Iterable<TranscriptEntry>): AgentTouches {
         continue;
       }
       if (entry.type !== "assistant" || blk.kind !== "tool_use") continue;
+      if (blk.filePath) named.push(blk.filePath);
       if (blk.name === "Edit" || blk.name === "Write" || blk.name === "MultiEdit") {
         if (blk.filePath) touches.edited.add(blk.filePath);
       } else if (blk.name === "Bash") {
         const cmd = blk.command ?? "";
         extractBashTargets(cmd, entry.cwd, touches.parsed);
         touches.commands.push(cmd);
+        named.push(cmd);
         if (entry.cwd) for (const d of cdTargets(cmd, entry.cwd)) touches.dirs.add(d);
         if (blk.id && entry.cwd && !isNaN(entry.timeMs)) {
           pending.set(blk.id, { dirs: cdTargets(cmd, entry.cwd), start: entry.timeMs });
@@ -163,6 +182,7 @@ function scanTranscript(entries: Iterable<TranscriptEntry>): AgentTouches {
       }
     }
   }
+  touches.inputText = named.join("\n");
   return touches;
 }
 
@@ -225,8 +245,9 @@ class GitScope {
     return this.roots.get(dir) ?? null;
   }
 
-  /** Adds every candidate whose last change falls inside one of the windows; untracked ones born inside it go to `created`. */
-  attribute(windows: BashWindow[], files: Set<string>, created: Set<string>, onlyRepo?: string): void {
+  /** Every candidate whose last change falls inside one of the windows, mapped to whether it is untracked and was born inside it. */
+  attribute(windows: BashWindow[], onlyRepo?: string): Map<string, boolean> {
+    const found = new Map<string, boolean>();
     for (const w of windows) {
       const lo = w.start - WINDOW_SLACK_MS;
       const hi = w.end + WINDOW_SLACK_MS;
@@ -234,11 +255,12 @@ class GitScope {
       for (const repo of repos) {
         for (const c of this.scan(repo)) {
           if (c.changedMs < lo || c.changedMs > hi) continue;
-          files.add(c.abs);
-          if (c.untracked && (c.bornMs <= 0 || c.bornMs >= lo)) created.add(c.abs);
+          const born = c.untracked && (c.bornMs <= 0 || c.bornMs >= lo);
+          found.set(c.abs, (found.get(c.abs) ?? false) || born);
         }
       }
     }
+    return found;
   }
 }
 
@@ -315,6 +337,8 @@ export interface WorkScope {
   files: Set<string>;
   /** Untracked files a Bash call of this agent brought into existence: every line counts as added. */
   created: Set<string>;
+  /** How each file in `files` was attributed; `files` is its key set. */
+  how: Map<string, Attribution>;
 }
 
 function readTouches(tp: string): AgentTouches | null {
@@ -352,33 +376,37 @@ function nearestRepoIs(repoRoot: string): (file: string) => boolean {
 export function workScope(opts: TouchedFilesOpts): WorkScope {
   const { event, transcriptPath, sessionId, agentTranscriptPath, runningAgentIds: runningIds } = opts;
   const scope = new GitScope();
-  const files = new Set<string>();
+  const how = new Map<string, Attribution>();
   const created = new Set<string>();
-  const collect = (t: AgentTouches, into: Set<string>, born: Set<string>, onlyRepo?: string) => {
-    for (const f of t.edited) into.add(f);
-    for (const f of t.parsed) into.add(f);
-    scope.attribute(t.windows, into, born, onlyRepo);
+  const done = (): WorkScope => ({ files: new Set(how.keys()), created, how });
+  // A window file counts only when the agent itself names it: in a shared tree any sibling's write lands in the window.
+  const collect = (t: AgentTouches, into: Map<string, Attribution>, born: Set<string>, onlyRepo?: string) => {
+    for (const f of t.edited) claim(into, f, "edit");
+    for (const f of t.parsed) claim(into, f, "command");
+    for (const [f, isBorn] of scope.attribute(t.windows, onlyRepo)) {
+      if (!names(t, f)) continue;
+      claim(into, f, "window");
+      if (isBorn) born.add(f);
+    }
   };
 
   if (event === "SubagentStop") {
     const tp = agentTranscriptPath ?? transcriptPath;
     const own = readTouches(tp);
-    if (!own) return { files, created };
+    if (!own) return done();
     scope.note(own);
-    const fromWindows = new Set<string>();
-    scope.attribute(own.windows, fromWindows, created);
+    const mine = new Map<string, Attribution>();
+    collect(own, mine, created);
     const siblingEdits = new Set<string>();
     for (const sib of subagentTranscripts(path.dirname(tp))) {
       if (sib === tp) continue;
       for (const f of readTouches(sib)?.edited ?? []) siblingEdits.add(f);
     }
-    for (const f of fromWindows) {
-      if (siblingEdits.has(f) && !own.edited.has(f)) { created.delete(f); continue; }
-      files.add(f);
+    for (const [f, h] of mine) {
+      if (h === "window" && siblingEdits.has(f)) { created.delete(f); continue; }
+      how.set(f, h);
     }
-    for (const f of own.edited) files.add(f);
-    for (const f of own.parsed) files.add(f);
-    return { files, created };
+    return done();
   }
 
   const main = readTouches(transcriptPath);
@@ -388,29 +416,30 @@ export function workScope(opts: TouchedFilesOpts): WorkScope {
   });
   for (const t of [main, ...subs.map((s) => s.t)]) if (t) scope.note(t);
 
-  if (main) collect(main, files, created);
+  if (main) collect(main, how, created);
 
   const { leadRoot } = opts;
   const runningSet = new Set(runningIds ?? []);
   const runningFiles = new Set<string>();
-  const finishedFiles = new Set<string>();
+  const finishedFiles = new Map<string, Attribution>();
   const finishedCreated = new Set<string>();
   for (const { agentId, t } of subs) {
-    if (runningSet.has(agentId)) collect(t, runningFiles, new Set());
-    else collect(t, finishedFiles, finishedCreated, leadRoot);
+    if (runningSet.has(agentId)) {
+      for (const f of [...t.edited, ...t.parsed, ...scope.attribute(t.windows).keys()]) runningFiles.add(f);
+    } else collect(t, finishedFiles, finishedCreated, leadRoot);
   }
   const inLeadRepo = leadRoot === undefined ? () => true : nearestRepoIs(leadRoot);
-  for (const f of finishedFiles) {
-    if (!files.has(f) && !inLeadRepo(f)) continue;
-    files.add(f);
+  for (const [f, h] of finishedFiles) {
+    if (!how.has(f) && !inLeadRepo(f)) continue;
+    claim(how, f, h);
     if (finishedCreated.has(f)) created.add(f);
   }
 
   for (const f of runningFiles) {
-    files.delete(f);
+    how.delete(f);
     created.delete(f);
   }
-  return { files, created };
+  return done();
 }
 
 type TouchKind =

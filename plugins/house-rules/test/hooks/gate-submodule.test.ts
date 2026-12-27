@@ -76,8 +76,8 @@ function stopGate(fx: Fixture) {
   mkdirSync(path.join(fx.root, "tmp"), { recursive: true });
   const payload = { hook_event_name: "Stop", session_id: "s1", transcript_path: tp, cwd: fx.project };
   const r = spawnSync("bun", [GATE], { cwd: fx.project, env, encoding: "utf8", input: JSON.stringify(payload) });
-  const out: { hookSpecificOutput?: { additionalContext?: string } } = r.stdout.trim() ? JSON.parse(r.stdout) : {};
-  return { r, context: out.hookSpecificOutput?.additionalContext ?? "" };
+  const out: { reason?: string; hookSpecificOutput?: { additionalContext?: string } } = r.stdout.trim() ? JSON.parse(r.stdout) : {};
+  return { r, context: out.hookSpecificOutput?.additionalContext ?? "", reason: out.reason ?? "" };
 }
 
 function commentCount(file: string): number {
@@ -110,16 +110,16 @@ describe("gate: comment density holds for files inside a git submodule", () => {
     expect(commentCount(target)).toBeLessThan(4);
   });
 
-  it("superproject cwd: a Bash write to a tracked submodule file is autofixed", () => {
+  it("superproject cwd: a Bash write to a tracked submodule file is gated without a trim", () => {
     const fx = setup("submodule");
     const target = path.join(fx.fileDir, "a.ts");
     bash(fx, `python3 -c 'import sys; open("repo/sub/a.ts", "a").write(sys.stdin.read())' <<'E'\n${OVER_BUDGET}E`);
     expect(commentCount(target)).toBe(4);
 
-    const { r, context } = stopGate(fx);
+    const { r, reason } = stopGate(fx);
 
     expect(r.status).toBe(0);
-    expect(context).toContain(`${target}: removed`);
-    expect(commentCount(target)).toBeLessThan(4);
+    expect(reason).toContain(target);
+    expect(commentCount(target)).toBe(4);
   });
 });

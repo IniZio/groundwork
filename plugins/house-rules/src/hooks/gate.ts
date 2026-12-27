@@ -112,6 +112,10 @@ export async function run(
     if (!repoRoot) return silentAllow();
 
     const outerRoot = repoRoot;
+    const via = (abs: string): string => {
+      const h = scopeOnce().how.get(abs);
+      return h ? ` (via ${h})` : "";
+    };
     const rulesDir = path.resolve(import.meta.dir, '../../rules');
     const rules = opts?.testOnly_rules ?? await loadRules(rulesDir);
     const nestedRoots = new Set<string>();
@@ -184,12 +188,17 @@ export async function run(
         const seenPaths = new Set<string>();
         const fixFiles: ScopedFile[] = [];
         for (const finding of ruleFindings) {
-          if (!seenPaths.has(finding.path)) {
-            seenPaths.add(finding.path);
-            const sf = fileByRelPath.get(finding.path);
-            if (sf) fixFiles.push(sf);
+          if (seenPaths.has(finding.path)) continue;
+          seenPaths.add(finding.path);
+          const abs = path.join(root, finding.path);
+          if (scopeOnce().how.get(abs) === "window") {
+            unfixable.push({ path: abs, ruleId: rule.id, message: finding.message, reason: "not auto-trimmed: attributed by Bash-call timing only" });
+            continue;
           }
+          const sf = fileByRelPath.get(finding.path);
+          if (sf) fixFiles.push(sf);
         }
+        if (fixFiles.length === 0) continue;
 
         const result = await rule.fix(
           { ...ctx, files: fixFiles },
@@ -334,8 +343,8 @@ export async function run(
           ? "merge or delete stray files before continuing"
           : "remove or move comments and merge or delete stray files before continuing";
       const fileList = [
-        ...unfixable.map(u => `  ${u.path}`),
-        ...strayErrors.map(f => `  ${path.join(repoRoot, f.path)}`),
+        ...unfixable.map(u => `  ${u.path}${via(u.path)}`),
+        ...strayErrors.map(f => `  ${path.join(repoRoot, f.path)}${via(path.join(repoRoot, f.path))}`),
       ].join("\n");
       const stderrBase = `house-rules ${ruleNames} gate: 4th consecutive block — allowing; ${action4}\n${fileList}\n`;
       const warningsText = warnings.length > 0 ? warnings.join("\n") + "\n" : "";
@@ -352,10 +361,10 @@ export async function run(
 
     const fileLines = unfixable.map(u => {
       const reason = u.reason;
-      return `  ${u.path}: ${u.message}${reason ? ` — ${reason}` : ""}`;
+      return `  ${u.path}${via(u.path)}: ${u.message}${reason ? ` — ${reason}` : ""}`;
     });
 
-    const strayLines = strayErrors.map(f => `  ${path.join(repoRoot, f.path)}: ${f.message}`);
+    const strayLines = strayErrors.map(f => `  ${path.join(repoRoot, f.path)}${via(path.join(repoRoot, f.path))}: ${f.message}`);
 
     const notices = unfixable
       .filter(u => u.notice != null)

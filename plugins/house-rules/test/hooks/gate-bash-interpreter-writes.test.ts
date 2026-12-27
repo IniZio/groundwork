@@ -66,9 +66,12 @@ function runGate(fx: Fixture, payload: Record<string, unknown>) {
   delete env.CLAUDE_PROJECT_DIR;
   delete env.CLAUDE_CODE_ENTRYPOINT;
   mkdirSync(env.TMPDIR, { recursive: true });
+  const blockFile = path.join(env.TMPDIR, "house-rules", "s1", "stop-block.txt");
   const r = spawnSync("bun", [GATE], { cwd: fx.repo, env, encoding: "utf8", input: JSON.stringify(payload) });
-  const out: { hookSpecificOutput?: { additionalContext?: string } } = r.stdout.trim() ? JSON.parse(r.stdout) : {};
-  return { r, context: out.hookSpecificOutput?.additionalContext ?? "" };
+  const out: { decision?: string; hookSpecificOutput?: { additionalContext?: string } } = r.stdout.trim() ? JSON.parse(r.stdout) : {};
+  let report = "";
+  try { report = readFileSync(blockFile, "utf8"); } catch { }
+  return { r, decision: out.decision, context: out.hookSpecificOutput?.additionalContext ?? "", report };
 }
 
 function stopGate(fx: Fixture) {
@@ -89,23 +92,28 @@ function pythonWrite(rel: string, mode: "append" | "create"): string {
   ].join("\n");
 }
 
+function expectWindowBlock(res: ReturnType<typeof runGate>, target: string): void {
+  expect(res.r.status).toBe(0);
+  expect(res.decision).toBe("block");
+  expect(res.report).toContain(`${target} (via window):`);
+  expect(res.report).toContain("not auto-trimmed");
+  expect(res.context).not.toContain(AUTOFIX_LINE);
+}
+
 function commentCount(text: string): number {
   return text.split("\n").filter((l) => l.trim().startsWith("//")).length;
 }
 
 describe("gate: Bash interpreter writes are attributed from git, not command text", () => {
-  it("python heredoc edit of a tracked file over budget is autofixed (#935 shape)", () => {
+  it("python heredoc edit of a tracked file over budget is blocked, not trimmed (#935 shape)", () => {
     const fx = setup();
     bash(fx, fx.root, `cd ${fx.repo}/src && ${pythonWrite("mcp.ts", "append")}`);
     const target = path.join(fx.repo, "src/mcp.ts");
-    expect(commentCount(readFileSync(target, "utf8"))).toBe(4);
+    const written = readFileSync(target, "utf8");
+    expect(commentCount(written)).toBe(4);
 
-    const { r, context } = stopGate(fx);
-
-    expect(r.status).toBe(0);
-    expect(context).toContain(AUTOFIX_LINE);
-    expect(context).toContain(`${target}: removed`);
-    expect(commentCount(readFileSync(target, "utf8"))).toBeLessThan(4);
+    expectWindowBlock(stopGate(fx), target);
+    expect(readFileSync(target, "utf8")).toBe(written);
   });
 
   it("python-created untracked file over budget is gated with every line added", () => {
@@ -114,12 +122,11 @@ describe("gate: Bash interpreter writes are attributed from git, not command tex
     const target = path.join(fx.repo, "src/fresh.ts");
     expect(git(fx.repo, "ls-files", "--error-unmatch", "src/fresh.ts").status).not.toBe(0);
 
-    const { r, context } = stopGate(fx);
+    const res = stopGate(fx);
 
-    expect(r.status).toBe(0);
-    expect(context).toContain(AUTOFIX_LINE);
-    expect(context).toContain(`${target}: removed`);
-    expect(context).toContain("20 added lines");
+    expectWindowBlock(res, target);
+    expect(res.report).toContain("20 added");
+    expect(readFileSync(target, "utf8")).toBe(OVER_BUDGET);
   });
 
   it("a file changed in the same repo outside every Bash window is not attributed", () => {
@@ -132,12 +139,11 @@ describe("gate: Bash interpreter writes are attributed from git, not command tex
     Bun.sleepSync(SLACK_GAP_MS);
     writeFileSync(late, OVER_BUDGET);
 
-    const { r, context } = stopGate(fx);
+    const res = stopGate(fx);
 
-    expect(r.status).toBe(0);
-    expect(context).toContain(`${path.join(fx.repo, "src/mcp.ts")}: removed`);
-    expect(context).not.toContain(other);
-    expect(context).not.toContain(late);
+    expectWindowBlock(res, path.join(fx.repo, "src/mcp.ts"));
+    expect(res.r.stdout + res.report).not.toContain(other);
+    expect(res.r.stdout + res.report).not.toContain(late);
     expect(readFileSync(other, "utf8")).toBe(OVER_BUDGET);
     expect(readFileSync(late, "utf8")).toBe(OVER_BUDGET);
   }, 20000);
@@ -177,14 +183,13 @@ describe("gate: Bash interpreter writes are attributed from git, not command tex
     const mainTp = path.join(fx.root, "s1.jsonl");
     writeTranscript(mainTp, []);
 
-    const { r, context } = runGate(fx, {
+    const res = runGate(fx, {
       hook_event_name: "SubagentStop", session_id: "s1", agent_id: "aaa",
       transcript_path: mainTp, agent_transcript_path: agentTp, cwd: fx.repo,
     });
 
-    expect(r.status).toBe(0);
-    expect(context).toContain(`${path.join(fx.repo, "src/mcp.ts")}: removed`);
-    expect(context).not.toContain(sibling);
+    expectWindowBlock(res, path.join(fx.repo, "src/mcp.ts"));
+    expect(res.r.stdout + res.report).not.toContain(sibling);
     expect(readFileSync(sibling, "utf8")).toBe(OVER_BUDGET);
   });
 });

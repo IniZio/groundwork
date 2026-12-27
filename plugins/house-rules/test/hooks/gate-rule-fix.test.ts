@@ -259,7 +259,7 @@ describe("gate-rule-fix AC4a: rule.fix declines — block output and stop-block.
     const blockPath = path.join(gateTmpDir, "house-rules", sessionId, "stop-block.txt");
     expect(existsSync(blockPath)).toBe(true);
     const blockContent = readFileSync(blockPath, "utf8");
-    expect(blockContent).toContain(`  ${stubFile}: stub violation — stub refused`);
+    expect(blockContent).toContain(`  ${stubFile} (via edit): stub violation — stub refused`);
   });
 });
 

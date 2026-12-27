@@ -90,8 +90,8 @@ class Session {
     const payload = { hook_event_name: "Stop", session_id: "s1", transcript_path: tp, cwd: this.repo };
     const r = spawnSync("bun", [GATE], { cwd: this.repo, env, encoding: "utf8", input: JSON.stringify(payload) });
     expect(r.status, r.stderr).toBe(0);
-    const out: { hookSpecificOutput?: { additionalContext?: string } } = r.stdout.trim() ? JSON.parse(r.stdout) : {};
-    return { context: out.hookSpecificOutput?.additionalContext ?? "", gitCalls: readFileSync(log, "utf8").split("\n").filter(Boolean) };
+    const out: { reason?: string; hookSpecificOutput?: { additionalContext?: string } } = r.stdout.trim() ? JSON.parse(r.stdout) : {};
+    return { context: out.hookSpecificOutput?.additionalContext ?? "", reason: out.reason ?? "", gitCalls: readFileSync(log, "utf8").split("\n").filter(Boolean) };
   }
 }
 
@@ -151,9 +151,9 @@ describe("gate: nested worktrees the session never touched are not scanned", () 
     s.bash("ls");
     s.bash(APPEND_OVER_BUDGET("src/a.ts"), worktrees[3]);
 
-    const { context, gitCalls } = s.stop();
+    const { reason, gitCalls } = s.stop();
 
-    expect(context).toContain(`${path.join(worktrees[3], "src/a.ts")}: removed`);
+    expect(reason).toContain(path.join(worktrees[3], "src/a.ts"));
     expect(visited(gitCalls, worktrees)).toEqual([worktrees[3]]);
   });
 
@@ -162,9 +162,9 @@ describe("gate: nested worktrees the session never touched are not scanned", () 
     const worktrees = addWorktrees(s);
     s.bash(APPEND_OVER_BUDGET(".claude/worktrees/wt-12/src/a.ts"));
 
-    const { context, gitCalls } = s.stop();
+    const { reason, gitCalls } = s.stop();
 
-    expect(context).toContain(`${path.join(worktrees[12], "src/a.ts")}: removed`);
+    expect(reason).toContain(path.join(worktrees[12], "src/a.ts"));
     expect(visited(gitCalls, worktrees)).toEqual([worktrees[12]]);
   });
 });

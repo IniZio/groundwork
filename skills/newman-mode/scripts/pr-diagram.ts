@@ -81,18 +81,25 @@ function extraction(spec: Spec, side: Side) {
   };
 }
 
+const CALLERS_GIT = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES"];
+
+/** Git prefers these over the working directory, so a caller that sets them would have the throwaway repository made in its own. */
+const throwawayEnv = (): Record<string, string> =>
+  Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined && !CALLERS_GIT.includes(e[0])));
+
 /** Projections reads definitions from a git repository with a commit, so the render gets a throwaway one. */
 async function draw(cli: string, spec: Spec, png: string, html: string | undefined): Promise<void> {
   const dir = mkdtempSync(path.join(tmpdir(), "pr-diagram-"));
+  const env = throwawayEnv();
   try {
     mkdirSync(path.join(dir, ".projections"));
     writeFileSync(path.join(dir, ".projections/change.json"), JSON.stringify({ id: "change", title: spec.title, extractor: { command: ["true"] }, renderer: "architecture" }));
-    await $`git init -q && git -c user.name=pr-diagram -c user.email=pr-diagram@localhost -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -q --allow-empty -m start`.cwd(dir).quiet();
+    await $`git init -q && git -c user.name=pr-diagram -c user.email=pr-diagram@localhost -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -q --allow-empty -m start`.cwd(dir).env(env).quiet();
     for (const side of ["before", "after"] as const) {
       writeFileSync(path.join(dir, `${side}.raw.json`), JSON.stringify(extraction(spec, side)));
-      await $`${cli} show --from ${side}.raw.json -p change --output ${side}.json`.cwd(dir).quiet();
+      await $`${cli} show --from ${side}.raw.json -p change --output ${side}.json`.cwd(dir).env(env).quiet();
     }
-    const r = await $`${cli} compare --before-extraction before.json --after-extraction after.json -p change --png out.png --scale 2 --html out.html`.cwd(dir).quiet();
+    const r = await $`${cli} compare --before-extraction before.json --after-extraction after.json -p change --png out.png --scale 2 --html out.html`.cwd(dir).env(env).quiet();
     const warnings = r.stderr.toString().split("\n").filter((l) => /warning:|cuts .* off|draws it smaller|of its size/.test(l));
     if (warnings.length > 0) throw new Error(`the picture is clipped or too small to read; draw fewer boxes\n${warnings.join("\n")}`);
     for (const [from, to] of [["out.png", png], ["out.html", html]] as const) {

@@ -104,6 +104,37 @@ describe("pr-diagram refuses a spec that would draw a wrong picture", () => {
   });
 });
 
+describe("pr-diagram keeps its throwaway repository out of the caller's", () => {
+  const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+  const inRepo = (dir: string, ...args: string[]) =>
+    Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", ...args], { cwd: dir, env: cleanEnv() });
+  const snapshot = (dir: string) => ({
+    head: readFileSync(path.join(dir, ".git/HEAD")),
+    config: readFileSync(path.join(dir, ".git/config")),
+    branches: inRepo(dir, "branch", "--list", "-v").stdout.toString(),
+  });
+
+  test("GIT_DIR and GIT_WORK_TREE from the caller leave the repository they name untouched", () => {
+    const other = mkdtempSync(path.join(tmpdir(), "pr-diagram-other-"));
+    try {
+      inRepo(other, "init", "-q");
+      writeFileSync(path.join(other, "post.go"), "func post() {\n  s.pictures(x)\n}\n");
+      inRepo(other, "add", "post.go");
+      inRepo(other, "commit", "-qm", "theirs");
+      const before = snapshot(other);
+      const r = run(good, ["shots/kept-out.png"], { GIT_DIR: path.join(other, ".git"), GIT_WORK_TREE: other });
+      const after = snapshot(other);
+      expect(after.branches).toBe(before.branches);
+      expect(after.head.equals(before.head)).toBe(true);
+      expect(after.config.equals(before.config)).toBe(true);
+      expect(r.err).toBe("");
+      expect(r.exit).toBe(0);
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  }, 300_000);
+});
+
 describe("pr-diagram draws the picture", () => {
   const offline = (cache: string) => ({ XDG_CACHE_HOME: cache, HTTPS_PROXY: "http://127.0.0.1:1", https_proxy: "http://127.0.0.1:1", NO_PROXY: "", no_proxy: "" });
 

@@ -46,10 +46,10 @@ Never stop, kill or clean up anything another session started, and never answer 
 Hold one stream, not a sleep loop:
 
 ```
-Monitor: python3 -I <this skill's folder>/scripts/session_watch.py --watch 60
+Monitor: python3 -I <this skill's folder>/scripts/session_watch.py --watch 60 --state "${TMPDIR:-/tmp}/session-watch-state.json"
 ```
 
-Each line is a flag that appeared (`FLAG`) or went away (`CLEAR`). On a `FLAG`, do steps 2 and 3 for it. On a `CLEAR` after your message, note the minutes from message to clear: that is the proof the message worked. Re-arm the Monitor when it expires. Between events, work on the fixes from step 3.
+Each line is a flag that appeared (`FLAG`) or went away (`CLEAR`). On a `FLAG`, do steps 2 and 3 for it. On a `CLEAR` after your message, note the minutes from message to clear: that is the proof the message worked. Re-arm the Monitor when it expires; the state file stops a restarted watch from repeating flags that are still up. Between events, work on the fixes from step 3.
 
 ## Reply
 

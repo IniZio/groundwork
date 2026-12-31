@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -659,5 +659,135 @@ describe("--watch", () => {
     } finally {
       proc.kill();
     }
+  });
+
+  describe("--state", () => {
+    const spawnState = (home: string, stateFile: string, extra: string[] = []) =>
+      Bun.spawn(["python3", "-I", SCRIPT, "--home", home, "--now", String(NOW), ...HOST, ...extra, "--state", stateFile, "--watch", "0.2"], { stdout: "pipe", stderr: "pipe" });
+
+    async function untilFile(file: string) {
+      const deadline = Date.now() + 5000;
+      while (!existsSync(file) && Date.now() < deadline) await Bun.sleep(25);
+      expect(existsSync(file)).toBe(true);
+    }
+
+    // The watcher writes its state after printing, so a first run is stopped only once the file exists.
+    async function firstRun(home: string, stateFile: string, extra: string[] = []) {
+      const proc = spawnState(home, stateFile, extra);
+      try {
+        const lines = await readLines(proc, 1, 5000);
+        await untilFile(stateFile);
+        return lines;
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    }
+
+    const alpha = (): Sess => ({ name: "alpha", status: "waiting", waitingFor: "permission prompt", statusAgo: 5 * MIN });
+
+    test("a restart with the same state file does not repeat a flag that is still up", async () => {
+      const home = build([alpha()]);
+      const stateFile = path.join(home, "watch-state.json");
+      const first = await firstRun(home, stateFile);
+      expect(first).toHaveLength(1);
+      expect(first[0]).toMatch(/^FLAG waiting-user alpha permission-prompt \| /);
+
+      const proc = spawnState(home, stateFile);
+      try {
+        expect(await readLines(proc, 1, 800)).toEqual([]);
+        // A new flag proves the second run iterated and printed only what is new.
+        writeSession(home, { name: "beta", status: "waiting", waitingFor: "elicitation", statusAgo: 9 * MIN });
+        const next = await readLines(proc, 1, 5000);
+        expect(next).toHaveLength(1);
+        expect(next[0]).toMatch(/^FLAG waiting-user beta elicitation \| /);
+      } finally {
+        proc.kill();
+      }
+    });
+
+    test("a restart prints CLEAR for a flag in the state file that is gone", async () => {
+      const home = build([alpha()]);
+      const stateFile = path.join(home, "watch-state.json");
+      expect(await firstRun(home, stateFile)).toHaveLength(1);
+
+      writeSession(home, { name: "alpha", status: "busy", statusAgo: 10 });
+      const proc = spawnState(home, stateFile);
+      try {
+        expect(await readLines(proc, 1, 5000)).toEqual(["CLEAR waiting-user alpha permission-prompt"]);
+        expect(await readLines(proc, 1, 800)).toEqual([]);
+      } finally {
+        proc.kill();
+      }
+    });
+
+    test("a state file written 46 minutes ago is ignored and the flag prints again", async () => {
+      const home = build([alpha()]);
+      const stateFile = path.join(home, "watch-state.json");
+      expect(await firstRun(home, stateFile)).toHaveLength(1);
+      const state = JSON.parse(readFileSync(stateFile, "utf8"));
+      state.time = NOW - 46 * MIN;
+      writeFileSync(stateFile, JSON.stringify(state));
+
+      const proc = spawnState(home, stateFile);
+      try {
+        const lines = await readLines(proc, 1, 5000);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatch(/^FLAG waiting-user alpha permission-prompt \| /);
+      } finally {
+        proc.kill();
+      }
+    });
+
+    test("a state file that is not JSON is ignored and the watcher keeps running", async () => {
+      const home = build([alpha()]);
+      const stateFile = path.join(home, "watch-state.json");
+      writeFileSync(stateFile, "not json");
+
+      const proc = spawnState(home, stateFile);
+      try {
+        const lines = await readLines(proc, 1, 5000);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatch(/^FLAG waiting-user alpha permission-prompt \| /);
+        await untilFile(stateFile);
+        await Bun.sleep(600);
+        expect(proc.exitCode).toBeNull();
+        expect(JSON.parse(readFileSync(stateFile, "utf8"))).toBeTruthy();
+      } finally {
+        proc.kill();
+      }
+    });
+
+    test("host-saturated seeded from state keeps the lower clear level, and without state 17.0 stays quiet until 18.1", async () => {
+      const home = build([{ name: "calm" }]);
+      const loadFile = path.join(home, "load");
+      const stateFile = path.join(home, "watch-state.json");
+      const loadArgs = ["--cpus", "12", "--loadavg-file", loadFile];
+
+      writeFileSync(loadFile, "18.1\n");
+      const first = await firstRun(home, stateFile, loadArgs);
+      expect(first).toHaveLength(1);
+      expect(first[0]).toMatch(/^FLAG host-saturated host load \| /);
+
+      writeFileSync(loadFile, "17.0\n");
+      const held = spawnState(home, stateFile, loadArgs);
+      try {
+        expect(await readLines(held, 1, 800)).toEqual([]);
+      } finally {
+        held.kill();
+      }
+
+      const fresh = path.join(home, "no-state.json");
+      const quiet = spawnState(home, fresh, loadArgs);
+      try {
+        expect(await readLines(quiet, 1, 800)).toEqual([]);
+        writeFileSync(loadFile, "18.1\n");
+        const raised = await readLines(quiet, 1, 5000);
+        expect(raised).toHaveLength(1);
+        expect(raised[0]).toMatch(/^FLAG host-saturated host load \| /);
+      } finally {
+        quiet.kill();
+      }
+    });
   });
 });

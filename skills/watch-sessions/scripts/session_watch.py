@@ -17,6 +17,7 @@ WAITING_USER_MIN = 2
 IDLE_QUESTION_MIN = 15
 LOAD_PER_CPU = 1.5
 LOAD_CLEAR_PER_CPU = 1.2
+STATE_MAX_AGE_MIN = 45
 DISK_USED_PCT = 80
 LEAD_TAIL_BYTES = 8 * 1024 * 1024
 NOTIFY_TAIL_BYTES = 16 * 1024 * 1024
@@ -359,10 +360,32 @@ def as_json(snap):
     return clean
 
 
+def load_state(path, now):
+    """Return the flag keys a previous watch left in path, or {} when the file is missing, stale or unreadable."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+        written = float(data["time"])
+        keys = {tuple(k): None for k in data["flags"]}
+    except (OSError, ValueError, TypeError, KeyError):
+        return {}
+    if now - written > STATE_MAX_AGE_MIN * 60 or any(len(k) != 3 for k in keys):
+        return {}
+    return keys
+
+
+def save_state(path, now, keys):
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    with open(tmp, "w") as f:
+        json.dump({"time": now, "flags": [list(k) for k in keys]}, f)
+    os.replace(tmp, path)
+
+
 def watch(args):
-    seen = {}
+    seen = load_state(args.state, args.now if args.now is not None else time.time()) if args.state else {}
     while True:
-        current = {(k, s, sub): d for k, s, sub, d in snapshot(args, ("host-saturated", "host", "load") in seen)["flags"]}
+        snap = snapshot(args, ("host-saturated", "host", "load") in seen)
+        current = {(k, s, sub): d for k, s, sub, d in snap["flags"]}
         for key, detail in current.items():
             if key not in seen:
                 print("FLAG %s %s %s | %s" % (key + (detail,)), flush=True)
@@ -370,6 +393,8 @@ def watch(args):
             if key not in current:
                 print("CLEAR %s %s %s" % key, flush=True)
         seen = current
+        if args.state:
+            save_state(args.state, snap["now"], current)
         time.sleep(args.watch)
 
 
@@ -379,6 +404,7 @@ def main():
     ap.add_argument("--now", type=float, help="epoch seconds to use as the clock")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--watch", type=float, metavar="SECONDS", help="loop forever, print each FLAG once and CLEAR when it goes")
+    ap.add_argument("--state", metavar="FILE", help="with --watch, keep the raised flags in FILE so a restarted watch does not repeat them")
     ap.add_argument("--loadavg", type=float, help="5-minute load average to use instead of the host's")
     ap.add_argument("--loadavg-file", dest="loadavg_file", metavar="PATH", help="file holding one load number, re-read on every snapshot; wins over --loadavg")
     ap.add_argument("--cpus", type=int, help="cpu count to use instead of the host's")

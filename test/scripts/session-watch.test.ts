@@ -258,7 +258,7 @@ describe("report", () => {
         status: "waiting",
         waitingFor: "permission prompt",
         statusAgo: 5 * MIN,
-        subs: [runningSub({ startedAgo: 20 * MIN, lastAgo: 11 * MIN, pending: { tool: "Bash", input: { command: "sleep 99" } } })],
+        subs: [runningSub({ startedAgo: 30 * MIN, lastAgo: 11 * MIN, pending: { tool: "Bash", input: { command: "sleep 99" } } })],
       },
     ]);
     const j = JSON.parse(run(home, ["--json"]).out);
@@ -270,7 +270,7 @@ describe("report", () => {
     expect(s.status_minutes).toBeCloseTo(5, 0);
     expect(s.subagents).toHaveLength(1);
     expect(s.subagents[0]).toMatchObject({ id: "a1b2c3d4e5f6a7b8c", type: "groundwork:worker", description: "fix the cache" });
-    expect(s.subagents[0].elapsed_minutes).toBeCloseTo(20, 0);
+    expect(s.subagents[0].elapsed_minutes).toBeCloseTo(30, 0);
     expect(s.subagents[0].silent_minutes).toBeCloseTo(11, 0);
     expect(s.subagents[0].pending.tool).toBe("Bash");
     const kinds = j.flags.map((f: { kind: string }) => f.kind).sort();
@@ -335,10 +335,10 @@ describe("running versus finished subagents", () => {
 });
 
 describe("flags and their thresholds", () => {
-  test("subagent-long fires above 15 minutes of elapsed time and not at 15", () => {
-    const at = build([{ name: "alpha", subs: [runningSub({ startedAgo: 15 * MIN, lastAgo: 20 })] }]);
+  test("subagent-long fires above 25 minutes of elapsed time and not at 25", () => {
+    const at = build([{ name: "alpha", subs: [runningSub({ startedAgo: 25 * MIN, lastAgo: 20 })] }]);
     expect(flagOf(run(at).out, "subagent-long", "alpha")).toBeUndefined();
-    const over = build([{ name: "alpha", subs: [runningSub({ startedAgo: 15 * MIN + 1, lastAgo: 20 })] }]);
+    const over = build([{ name: "alpha", subs: [runningSub({ startedAgo: 25 * MIN + 1, lastAgo: 20 })] }]);
     expect(flagOf(run(over).out, "subagent-long", "alpha")).toMatch(/^FLAG subagent-long alpha a1b2c3d4e5f6a7b8c \| .*fix the cache/);
   });
 

@@ -56,7 +56,7 @@ Size the worker to the plan. A plan with every step concrete is routine work for
 Note the time the prewalk began and the time of the first dispatch. After the wave, run:
 
 ```
-python3 -I <reflect-project skill folder>/scripts/worker_shape.py --since <first dispatch time>
+python3 -I <reflect-project skill folder>/scripts/worker_shape.py --since <first dispatch time> "<main checkout>"
 ```
 
 Compare its failed results per worker, minutes per worker and count over 25 minutes with a wave that had no prewalk. Add the prewalk's own minutes to the wave before you call it faster.

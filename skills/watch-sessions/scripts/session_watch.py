@@ -293,7 +293,7 @@ def host_flags(host):
     out = []
     limit = LOAD_PER_CPU * host["cpus"]
     if host["load1"] > limit:
-        out.append(("host-saturated", "host", "load", "1-minute load %.1f on %d cpus, limit %.1f" % (host["load1"], host["cpus"], limit)))
+        out.append(("host-saturated", "host", "load", "5-minute load %.1f on %d cpus, limit %.1f" % (host["load1"], host["cpus"], limit)))
     if host["disk_used_pct"] > DISK_USED_PCT:
         out.append(("disk", "host", "home", "filesystem holding HOME is %.1f%% used, limit %d%%" % (host["disk_used_pct"], DISK_USED_PCT)))
     return out
@@ -302,7 +302,7 @@ def host_flags(host):
 def host_facts(home, args):
     usage = shutil.disk_usage(home)
     return {
-        "load1": args.loadavg if args.loadavg is not None else os.getloadavg()[0],
+        "load1": args.loadavg if args.loadavg is not None else os.getloadavg()[1],
         "cpus": args.cpus if args.cpus is not None else (os.cpu_count() or 1),
         "disk_used_pct": args.disk_used if args.disk_used is not None else 100.0 * usage.used / (usage.used + usage.free),
     }
@@ -371,7 +371,7 @@ def main():
     ap.add_argument("--now", type=float, help="epoch seconds to use as the clock")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--watch", type=float, metavar="SECONDS", help="loop forever, print each FLAG once and CLEAR when it goes")
-    ap.add_argument("--loadavg", type=float, help="1-minute load average to use instead of the host's")
+    ap.add_argument("--loadavg", type=float, help="5-minute load average to use instead of the host's")
     ap.add_argument("--cpus", type=int, help="cpu count to use instead of the host's")
     ap.add_argument("--disk-used", type=float, dest="disk_used", help="percent of the HOME filesystem used, instead of the host's")
     args = ap.parse_args()

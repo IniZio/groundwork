@@ -20,6 +20,7 @@ DISK_USED_PCT = 80
 LEAD_TAIL_BYTES = 8 * 1024 * 1024
 NOTIFY_TAIL_BYTES = 16 * 1024 * 1024
 SUB_TAIL_BYTES = 512 * 1024
+SUB_NEWEST_FILES = 4
 NOTE_RE = re.compile(r"<task-id>(\w+)</task-id>")
 SLUG_RE = re.compile(r"[/.]")
 INTERRUPT_PREFIX = "[Request interrupted by user"
@@ -214,6 +215,19 @@ def running_subagents(session_dir, lead_path, now, notified):
     return rows
 
 
+def latest_subagent_record(session_dir):
+    """Newest subagent record time, read from the few most recently written files only; mtime never precedes a file's last record."""
+    stamped = []
+    for path in glob.glob(os.path.join(session_dir, "subagents", "agent-*.jsonl")):
+        try:
+            stamped.append((os.stat(path).st_mtime, path))
+        except OSError:
+            continue
+    stamped.sort(reverse=True)
+    newest = [epoch(r.get("timestamp")) for _, path in stamped[:SUB_NEWEST_FILES] for r in read_tail(path, SUB_TAIL_BYTES)]
+    return max((t for t in newest if t), default=None)
+
+
 def pid_alive(reg):
     pid = reg.get("pid")
     try:
@@ -230,8 +244,9 @@ def collect_session(home, reg, now):
     lead_path = os.path.join(home, ".claude", "projects", slug, "%s.jsonl" % reg.get("sessionId"))
     lead = scan_lead(lead_path)
     notified = notifications(lead_path)
-    subs = running_subagents(os.path.join(home, ".claude", "projects", slug, str(reg.get("sessionId"))), lead_path, now, notified)
-    marks = [lead["last_prompt"], lead["last_dispatch"], max(notified.values(), default=None)]
+    session_dir = os.path.join(home, ".claude", "projects", slug, str(reg.get("sessionId")))
+    subs = running_subagents(session_dir, lead_path, now, notified)
+    marks = [lead["last_prompt"], lead["last_dispatch"], max(notified.values(), default=None), latest_subagent_record(session_dir)]
     marks = [m for m in marks if m is not None]
     return {
         "name": str(reg.get("name") or reg.get("pid")).replace(" ", "_"),

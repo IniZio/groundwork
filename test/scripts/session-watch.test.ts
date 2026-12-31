@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -415,6 +415,51 @@ describe("flags and their thresholds", () => {
   test("lead-waiting stays quiet 5 minutes after a typed prompt", () => {
     const home = build([{ name: "alpha", statusAgo: 40 * MIN, lead: (sid) => [...watchLoop(sid), human(5 * MIN, sid, "keep going")] }]);
     expect(flagOf(run(home).out, "lead-waiting", "alpha")).toBeUndefined();
+  });
+
+  // A subagent that ended the way live ones do: meta.finished, a SubagentStop hook record as its last line, and a
+  // completion notice in the lead as a queue-operation plus a queued_command attachment, never a user record.
+  const endedSubagent = (id: string, lastAgo: number) => ({
+    sub: runningSub({ id, description: "ended " + id, startedAgo: 30 * MIN, lastAgo: lastAgo + 3, metaFinished: true }),
+    stop: (sid: string) => ({
+      parentUuid: "892832c8-4c9b-4c16-a153-434ffa765cad",
+      isSidechain: true,
+      agentId: id,
+      attachment: { type: "hook_success", hookName: "SubagentStop", hookEvent: "SubagentStop", stdout: '{"continue":true}\n', stderr: "", exitCode: 0, durationMs: 3776 },
+      type: "attachment",
+      uuid: "e131f103-a2ee-4d2b-815d-a1183095ec64",
+      timestamp: iso(lastAgo),
+      sessionId: sid,
+    }),
+    notice: (sid: string): Rec[] => {
+      const content = "<task-notification>\n<task-id>" + id + "</task-id>\n<status>completed</status>\n<summary>Agent \"ended " + id + "\" finished</summary>\n</task-notification>";
+      return [
+        { type: "queue-operation", operation: "enqueue", timestamp: iso(lastAgo - 2), sessionId: sid, content },
+        { parentUuid: "627d2ee6-913b-4cc5-8209-244ff1720e39", isSidechain: false, attachment: { type: "queued_command", prompt: content }, type: "attachment", uuid: "13cd32db-2e95-4b3b-a66e-ace36fa49574", timestamp: iso(lastAgo - 2) },
+      ];
+    },
+  });
+
+  function homeWithEnded(lastAgos: number[]): string {
+    const ended = lastAgos.map((ago, i) => endedSubagent("end" + i, ago));
+    const home = build([{ name: "alpha", statusAgo: 40 * MIN, lead: (sid) => [human(60 * MIN, sid, "go"), ...ended.flatMap((e) => e.notice(sid))], subs: ended.map((e) => e.sub) }]);
+    ended.forEach((e, i) => {
+      const file = path.join(home, ".claude", "projects", SLUG, "sid-alpha", "subagents", "agent-" + e.sub.id + ".jsonl");
+      writeFileSync(file, readFileSync(file, "utf8") + JSON.stringify(e.stop("sid-alpha")) + "\n");
+      const when = NOW - lastAgos[i];
+      utimesSync(file, when, when);
+    });
+    return home;
+  }
+
+  test("lead-waiting counts from the last record of a subagent that ended with a SubagentStop hook", () => {
+    expect(flagOf(run(homeWithEnded([5 * MIN])).out, "lead-waiting", "alpha")).toBeUndefined();
+    expect(flagOf(run(homeWithEnded([11 * MIN])).out, "lead-waiting", "alpha")).toMatch(/^FLAG lead-waiting alpha poll \| .*for 11m/);
+  });
+
+  test("lead-waiting counts from the newest of many ended subagents", () => {
+    const old = Array.from({ length: 20 }, (_, i) => 30 * MIN + i * MIN);
+    expect(flagOf(run(homeWithEnded([...old, 5 * MIN])).out, "lead-waiting", "alpha")).toBeUndefined();
   });
 
   test("waiting-user fires after more than 2 minutes in the waiting status", () => {

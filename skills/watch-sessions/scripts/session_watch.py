@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Show what every live Claude Code session on this host is blocked on. Stdlib only, read-only. See ../SKILL.md."""
+import argparse
+import datetime
+import glob
+import json
+import os
+import re
+import shutil
+import sys
+import time
+
+SUBAGENT_LONG_MIN = 15
+SUBAGENT_SILENT_MIN = 10
+LEAD_WAITING_MIN = 10
+WAITING_USER_MIN = 2
+IDLE_QUESTION_MIN = 15
+LOAD_PER_CPU = 1.5
+DISK_USED_PCT = 80
+LEAD_TAIL_BYTES = 8 * 1024 * 1024
+NOTIFY_TAIL_BYTES = 16 * 1024 * 1024
+SUB_TAIL_BYTES = 512 * 1024
+NOTE_RE = re.compile(r"<task-id>(\w+)</task-id>")
+SLUG_RE = re.compile(r"[/.]")
+INTERRUPT_PREFIX = "[Request interrupted by user"
+PROMPT_MARKERS = ("<task-notification", "<system-reminder", "<local-command", "<command-")
+
+
+def epoch(stamp):
+    try:
+        return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError):
+        return None
+
+
+def read_tail(path, nbytes):
+    """Return the parsed records of the last nbytes of a jsonl file; a cut first line is dropped."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            if size > nbytes:
+                f.seek(size - nbytes)
+                f.readline()
+            lines = f.readlines()
+    except OSError:
+        return []
+    recs = []
+    for line in lines:
+        try:
+            recs.append(json.loads(line))
+        except ValueError:
+            continue
+    return recs
+
+
+def first_stamp(path):
+    try:
+        with open(path, "rb") as f:
+            for line in f:
+                try:
+                    t = epoch(json.loads(line).get("timestamp"))
+                except ValueError:
+                    continue
+                if t:
+                    return t
+    except OSError:
+        pass
+    return None
+
+
+def blocks(rec):
+    content = (rec.get("message") or {}).get("content")
+    if isinstance(content, list):
+        return [b for b in content if isinstance(b, dict)]
+    return []
+
+
+def text_of(rec):
+    content = (rec.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content
+    return "\n".join(b.get("text", "") for b in blocks(rec) if b.get("type") == "text")
+
+
+def is_human_prompt(rec):
+    if rec.get("type") != "user" or rec.get("toolUseResult") or rec.get("isMeta") or rec.get("isSidechain"):
+        return False
+    origin = rec.get("origin")
+    if isinstance(origin, dict):
+        return origin.get("kind") == "human"
+    text = text_of(rec).lstrip()
+    return bool(text) and not text.startswith(PROMPT_MARKERS) and not any(b.get("type") == "tool_result" for b in blocks(rec))
+
+
+def interrupted(recs):
+    for r in reversed(recs):
+        if r.get("type") in ("user", "assistant"):
+            return r.get("type") == "user" and text_of(r).startswith(INTERRUPT_PREFIX)
+    return False
+
+
+def pending_calls(recs):
+    open_calls = {}
+    for r in recs:
+        t = epoch(r.get("timestamp"))
+        if r.get("type") == "assistant":
+            for b in blocks(r):
+                if b.get("type") == "tool_use":
+                    inp = b.get("input") or {}
+                    detail = inp.get("description") or inp.get("command") or inp.get("code") or inp.get("prompt") or ""
+                    open_calls[b.get("id")] = (t, b.get("name"), " ".join(str(detail).split())[:90])
+        elif r.get("type") == "user":
+            for b in blocks(r):
+                if b.get("type") == "tool_result":
+                    open_calls.pop(b.get("tool_use_id"), None)
+    return list(open_calls.values())
+
+
+def scan_lead(path):
+    recs = read_tail(path, LEAD_TAIL_BYTES)
+    last_prompt = None
+    last_dispatch = None
+    last_call = None
+    last_text = ""
+    for r in recs:
+        t = epoch(r.get("timestamp"))
+        if r.get("type") == "assistant":
+            for b in blocks(r):
+                if b.get("type") == "tool_use" and t:
+                    if b.get("name") == "Agent":
+                        last_dispatch = t
+                    if b.get("name") != "Poll":
+                        inp = b.get("input") or {}
+                        desc = " ".join(str(inp.get("description") or inp.get("command") or inp.get("code") or "").split())[:60]
+                        last_call = {"tool": b.get("name"), "description": desc}
+                elif b.get("type") == "text" and b.get("text", "").strip():
+                    last_text = b["text"]
+        elif is_human_prompt(r) and t:
+            last_prompt = t
+    questions = [" ".join(l.split())[:160] for l in last_text.splitlines() if "Recommend:" in l]
+    return {"last_prompt": last_prompt, "last_dispatch": last_dispatch, "last_call": last_call, "questions": questions}
+
+
+def notifications(path):
+    """Map agent id to the time of its latest task-notification record in the lead transcript."""
+    found = {}
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            if size > NOTIFY_TAIL_BYTES:
+                f.seek(size - NOTIFY_TAIL_BYTES)
+                f.readline()
+            for line in f:
+                if b"<task-notification>" not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                text = text_of(rec)
+                if rec.get("type") != "user" or not text.startswith("<task-notification>"):
+                    continue
+                m = NOTE_RE.search(text)
+                t = epoch(rec.get("timestamp"))
+                if m and t:
+                    found[m.group(1)] = max(t, found.get(m.group(1), 0))
+    except OSError:
+        pass
+    return found
+
+
+def load_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def running_subagents(session_dir, lead_path, now, notified):
+    rows = []
+    for path in glob.glob(os.path.join(session_dir, "subagents", "agent-*.jsonl")):
+        agent_id = os.path.basename(path)[len("agent-"):-len(".jsonl")]
+        meta = load_json(path[:-len(".jsonl")] + ".meta.json")
+        recs = read_tail(path, SUB_TAIL_BYTES)
+        stamps = [t for t in (epoch(r.get("timestamp")) for r in recs) if t]
+        if not stamps:
+            continue
+        last = max(stamps)
+        if interrupted(recs):
+            continue
+        if agent_id in notified:
+            if last <= notified[agent_id]:
+                continue
+        elif meta.get("finished"):
+            continue
+        started = first_stamp(path) or last
+        pend = pending_calls(recs)
+        call = None
+        if pend:
+            t, name, detail = pend[-1]
+            call = {"tool": name, "detail": detail, "minutes": round((now - (t or now)) / 60, 1)}
+        rows.append({
+            "id": agent_id,
+            "type": meta.get("agentType") or "?",
+            "description": meta.get("description") or "",
+            "elapsed_minutes": round((now - started) / 60, 1),
+            "silent_minutes": round((now - last) / 60, 1),
+            "elapsed_s": now - started,
+            "silent_s": now - last,
+            "pending": call,
+        })
+    rows.sort(key=lambda r: -r["elapsed_s"])
+    return rows
+
+
+def pid_alive(reg):
+    pid = reg.get("pid")
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            stat = f.read()
+    except (OSError, TypeError):
+        return False
+    return stat[stat.rindex(")") + 2:].split()[19] == str(reg.get("procStart"))
+
+
+def collect_session(home, reg, now):
+    status_s = now - reg.get("statusUpdatedAt", 0) / 1000
+    slug = SLUG_RE.sub("-", reg.get("cwd", ""))
+    lead_path = os.path.join(home, ".claude", "projects", slug, "%s.jsonl" % reg.get("sessionId"))
+    lead = scan_lead(lead_path)
+    notified = notifications(lead_path)
+    subs = running_subagents(os.path.join(home, ".claude", "projects", slug, str(reg.get("sessionId"))), lead_path, now, notified)
+    marks = [lead["last_prompt"], lead["last_dispatch"], max(notified.values(), default=None)]
+    marks = [m for m in marks if m is not None]
+    return {
+        "name": str(reg.get("name") or reg.get("pid")).replace(" ", "_"),
+        "pid": reg.get("pid"),
+        "status": reg.get("status"),
+        "waiting_for": reg.get("waitingFor"),
+        "status_s": status_s,
+        "status_minutes": round(status_s / 60, 1),
+        "prompt_minutes": None if lead["last_prompt"] is None else round((now - lead["last_prompt"]) / 60, 1),
+        "unattended_s": now - max(marks) if marks else None,
+        "last_call": lead["last_call"],
+        "subagents": subs,
+        "questions": lead["questions"],
+    }
+
+
+def slug_word(text):
+    return re.sub(r"[^A-Za-z0-9]+", "-", text or "").strip("-").lower() or "unknown"
+
+
+def session_flags(s):
+    out = []
+    name = s["name"]
+    for a in s["subagents"]:
+        who = '%s "%s"' % (a["type"], a["description"])
+        if a["elapsed_s"] > SUBAGENT_LONG_MIN * 60:
+            out.append(("subagent-long", name, a["id"], "%s running %dm" % (who, a["elapsed_s"] // 60)))
+        if a["silent_s"] > SUBAGENT_SILENT_MIN * 60:
+            out.append(("subagent-silent", name, a["id"], "%s no record for %dm" % (who, a["silent_s"] // 60)))
+    if s["status"] == "busy" and not s["subagents"]:
+        quiet = s["status_s"] if s["unattended_s"] is None else min(s["status_s"], s["unattended_s"])
+        if quiet > LEAD_WAITING_MIN * 60:
+            call = s["last_call"]
+            last = "; last call %s%s" % (call["tool"], ": " + call["description"] if call["description"] else "") if call else ""
+            out.append(("lead-waiting", name, "poll", "busy with no subagent, dispatch or typed prompt for %dm%s" % (quiet // 60, last)))
+    if s["status"] == "waiting" and s["status_s"] > WAITING_USER_MIN * 60:
+        out.append(("waiting-user", name, slug_word(s["waiting_for"]), "waiting for %s for %dm" % (s["waiting_for"] or "the user", s["status_s"] // 60)))
+    if s["status"] == "idle" and s["questions"] and s["status_s"] > IDLE_QUESTION_MIN * 60:
+        out.append(("waiting-user", name, "recommend", "idle for %dm after: %s" % (s["status_s"] // 60, s["questions"][0])))
+    return out
+
+
+def host_flags(host):
+    out = []
+    limit = LOAD_PER_CPU * host["cpus"]
+    if host["load1"] > limit:
+        out.append(("host-saturated", "host", "load", "1-minute load %.1f on %d cpus, limit %.1f" % (host["load1"], host["cpus"], limit)))
+    if host["disk_used_pct"] > DISK_USED_PCT:
+        out.append(("disk", "host", "home", "filesystem holding HOME is %.1f%% used, limit %d%%" % (host["disk_used_pct"], DISK_USED_PCT)))
+    return out
+
+
+def host_facts(home, args):
+    usage = shutil.disk_usage(home)
+    return {
+        "load1": args.loadavg if args.loadavg is not None else os.getloadavg()[0],
+        "cpus": args.cpus if args.cpus is not None else (os.cpu_count() or 1),
+        "disk_used_pct": args.disk_used if args.disk_used is not None else 100.0 * usage.used / (usage.used + usage.free),
+    }
+
+
+def snapshot(args):
+    home = args.home
+    now = args.now if args.now is not None else time.time()
+    sessions = []
+    for path in glob.glob(os.path.join(home, ".claude", "sessions", "*.json")):
+        reg = load_json(path)
+        if reg and pid_alive(reg):
+            sessions.append(collect_session(home, reg, now))
+    sessions.sort(key=lambda s: s["name"])
+    host = host_facts(home, args)
+    flags = host_flags(host)
+    for s in sessions:
+        flags.extend(session_flags(s))
+    return {"now": now, "host": host, "sessions": sessions, "flags": flags}
+
+
+def render(snap):
+    lines = []
+    for s in snap["sessions"]:
+        wait = " (%s)" % s["waiting_for"] if s["waiting_for"] else ""
+        prompt = "?" if s["prompt_minutes"] is None else "%dm" % s["prompt_minutes"]
+        lines.append("## %s %s%s | in status %dm | last prompt %s ago" % (s["name"], s["status"], wait, s["status_minutes"], prompt))
+        for a in s["subagents"]:
+            row = "  subagent %s | %s | elapsed %dm | silent %dm" % (a["type"], a["description"], a["elapsed_minutes"], a["silent_minutes"])
+            if a["pending"]:
+                row += " | pending %s %dm: %s" % (a["pending"]["tool"], a["pending"]["minutes"], a["pending"]["detail"])
+            lines.append(row)
+        for q in s["questions"]:
+            lines.append("  question: " + q)
+    lines.extend("FLAG %s %s %s | %s" % f for f in snap["flags"])
+    return lines
+
+
+def as_json(snap):
+    clean = {"now": snap["now"], "host": snap["host"], "sessions": [], "flags": []}
+    for s in snap["sessions"]:
+        row = {k: v for k, v in s.items() if k != "unattended_s"}
+        row["subagents"] = [{k: v for k, v in a.items() if not k.endswith("_s")} for a in s["subagents"]]
+        clean["sessions"].append(row)
+    clean["flags"] = [dict(zip(("kind", "session", "subject", "detail"), f)) for f in snap["flags"]]
+    return clean
+
+
+def watch(args):
+    seen = {}
+    while True:
+        current = {(k, s, sub): d for k, s, sub, d in snapshot(args)["flags"]}
+        for key, detail in current.items():
+            if key not in seen:
+                print("FLAG %s %s %s | %s" % (key + (detail,)), flush=True)
+        for key in seen:
+            if key not in current:
+                print("CLEAR %s %s %s" % key, flush=True)
+        seen = current
+        time.sleep(args.watch)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--home", default=os.path.expanduser("~"))
+    ap.add_argument("--now", type=float, help="epoch seconds to use as the clock")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--watch", type=float, metavar="SECONDS", help="loop forever, print each FLAG once and CLEAR when it goes")
+    ap.add_argument("--loadavg", type=float, help="1-minute load average to use instead of the host's")
+    ap.add_argument("--cpus", type=int, help="cpu count to use instead of the host's")
+    ap.add_argument("--disk-used", type=float, dest="disk_used", help="percent of the HOME filesystem used, instead of the host's")
+    args = ap.parse_args()
+    try:
+        if args.watch is not None:
+            watch(args)
+        elif args.json:
+            print(json.dumps(as_json(snapshot(args)), indent=2))
+        else:
+            print("\n".join(render(snapshot(args))))
+    except (BrokenPipeError, KeyboardInterrupt):
+        sys.stderr.close()
+        sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

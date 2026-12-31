@@ -1,0 +1,551 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+const SCRIPT = path.resolve(import.meta.dir, "../../skills/watch-sessions/scripts/session_watch.py");
+const NOW = Date.UTC(2026, 11, 31, 6, 0, 0) / 1000;
+const CWD = "/work/proj.one";
+const SLUG = "-work-proj-one";
+const MIN = 60;
+
+const homes: string[] = [];
+afterAll(() => homes.forEach((h) => rmSync(h, { recursive: true, force: true })));
+
+const iso = (agoSec: number) => new Date((NOW - agoSec) * 1000).toISOString();
+
+function procStart(pid: number): string {
+  const stat = readFileSync("/proc/" + pid + "/stat", "utf8");
+  return stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
+}
+
+function deadPid(): number {
+  const p = Bun.spawnSync(["true"]);
+  return p.pid ?? 0x7ffffff0;
+}
+
+type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+type Rec = { [key: string]: Json };
+
+// Record shapes below are copied from transcripts of live sessions on this host (lead and subagent files).
+const envelope = (agoSec: number, sessionId: string, extra: Rec = {}) => ({
+  parentUuid: "94d25f55-04f5-4207-826b-299b91c2a143",
+  isSidechain: false,
+  timestamp: iso(agoSec),
+  userType: "external",
+  entrypoint: "cli",
+  cwd: CWD,
+  sessionId,
+  version: "2.1.334",
+  gitBranch: "develop",
+  ...extra,
+});
+
+const human = (ago: number, sid: string, text: string) => ({
+  ...envelope(ago, sid),
+  promptId: "4f0d822d-688d-4f0f-bdb4-7a946242cea3",
+  type: "user",
+  permissionMode: "auto",
+  origin: { kind: "human" },
+  promptSource: "typed",
+  turnOrigin: "human",
+  message: { role: "user", content: text },
+});
+
+const assistantText = (ago: number, sid: string, text: string) => ({
+  ...envelope(ago, sid),
+  type: "assistant",
+  message: { id: "c6a968b7", role: "assistant", model: "claude-opus-5-5", type: "message", stop_reason: "end_turn", content: [{ type: "text", text }] },
+});
+
+const toolUse = (ago: number, sid: string, id: string, name: string, input: Rec) => ({
+  ...envelope(ago, sid),
+  type: "assistant",
+  message: { id: "m-" + id, role: "assistant", model: "claude-opus-5-5", type: "message", stop_reason: "tool_use", content: [{ type: "tool_use", id, name, input }] },
+});
+
+const toolResult = (ago: number, sid: string, id: string, extra: Rec = {}) => ({
+  ...envelope(ago, sid),
+  type: "user",
+  isVirtual: true,
+  turnCompanion: true,
+  message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "", is_error: false }] },
+  ...extra,
+});
+
+const launched = (ago: number, sid: string, toolUseId: string, agentId: string, description: string) =>
+  toolResult(ago, sid, toolUseId, {
+    toolUseResult: { isAsync: true, status: "async_launched", agentId, description, resolvedModel: "claude-sonnet-5-5", prompt: "Read worker.md", outputFile: "/tmp/claude-1003/tasks/" + agentId + ".output", canReadOutputFile: true, canContinueAgent: true },
+  });
+
+function notification(ago: number, sid: string, agentId: string, toolUseId: string, description: string): Rec[] {
+  const content =
+    "<task-notification>\n<task-id>" + agentId + "</task-id>\n<tool-use-id>" + toolUseId + "</tool-use-id>\n<output-file>/tmp/claude-1003/tasks/" + agentId + ".output</output-file>\n" +
+    "<status>completed</status>\n<summary>Agent \"" + description + "\" finished</summary>\n<note>A task-notification fires each time this agent stops with no live background children of its own.</note>\n<result>done</result>\n</task-notification>";
+  return [
+    { type: "queue-operation", operation: "enqueue", timestamp: iso(ago), sessionId: sid, content },
+    {
+      ...envelope(ago, sid),
+      promptId: "aec28cd9-a889-4c98-8f67-94ee11088657",
+      type: "user",
+      permissionMode: "auto",
+      origin: { kind: "task-notification", producer: "session-task", runId: "0myay6nf2-02c3fa17" },
+      promptSource: "system",
+      turnOrigin: "task_notification",
+      message: { role: "user", content },
+    },
+  ];
+}
+
+interface Sub {
+  id: string;
+  description: string;
+  startedAgo: number;
+  lastAgo: number;
+  type?: string;
+  pending?: { tool: string; input: Rec };
+  metaFinished?: boolean;
+  notifiedAgo?: number;
+  interrupted?: string;
+}
+
+interface Sess {
+  name: string;
+  status?: string;
+  statusAgo?: number;
+  waitingFor?: string;
+  pid?: number;
+  start?: string;
+  lead?: (sid: string) => Rec[];
+  subs?: Sub[];
+}
+
+function subRecords(s: Sub, sid: string): Rec[] {
+  if (s.interrupted) {
+    const base = subRecords({ ...s, interrupted: undefined, lastAgo: s.lastAgo + 4 }, sid);
+    const stop = { ...envelope(s.lastAgo, sid, { isSidechain: true, agentId: s.id }), type: "user", message: { role: "user", content: [{ type: "text", text: s.interrupted }] }, rowSource: "harness" };
+    return [...base, stop];
+  }
+  const side = (ago: number, extra: Rec) => ({ ...envelope(ago, sid, { isSidechain: true, agentId: s.id }), ...extra });
+  const recs: Rec[] = [side(s.startedAgo, { type: "user", message: { role: "user", content: "Read worker.md before anything else." } })];
+  const tid = "toolu_" + s.id;
+  if (s.pending) {
+    recs.push(side(s.lastAgo, { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id: tid, name: s.pending.tool, input: s.pending.input }] } }));
+  } else {
+    recs.push(side(s.lastAgo + 2, { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id: tid, name: "Read", input: { file_path: "/x" } }] } }));
+    recs.push(side(s.lastAgo, { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: tid, content: "ok", is_error: false }] } }));
+  }
+  return recs;
+}
+
+const jsonl = (recs: Rec[]) => recs.map((r) => JSON.stringify(r)).join("\n") + "\n";
+
+function build(sessions: Sess[]): string {
+  const home = mkdtempSync(path.join(tmpdir(), "session-watch-"));
+  homes.push(home);
+  for (const s of sessions) writeSession(home, s);
+  return home;
+}
+
+function writeSession(home: string, s: Sess) {
+  const pid = s.pid ?? process.pid;
+  const sid = "sid-" + s.name;
+  const statusAgo = s.statusAgo ?? 60;
+  mkdirSync(path.join(home, ".claude", "sessions"), { recursive: true });
+  const reg = {
+    pid,
+    sessionId: sid,
+    cwd: CWD,
+    startedAt: (NOW - 7200) * 1000,
+    procStart: s.start ?? procStart(pid),
+    version: "2.1.334",
+    peerProtocol: 1,
+    kind: "interactive",
+    entrypoint: "cli",
+    pidDomain: "linux:9ddebd63976749ab82edae220ddcdd5b:pid:[4026531836]",
+    name: s.name,
+    nameSource: "derived",
+    nameSince: (NOW - 7200) * 1000,
+    status: s.status ?? "busy",
+    updatedAt: (NOW - statusAgo) * 1000,
+    statusUpdatedAt: (NOW - statusAgo) * 1000,
+  };
+  if (s.waitingFor) Object.assign(reg, { waitingFor: s.waitingFor });
+  writeFileSync(path.join(home, ".claude", "sessions", pid + "-" + s.name + ".json"), JSON.stringify(reg));
+  const proj = path.join(home, ".claude", "projects", SLUG);
+  mkdirSync(proj, { recursive: true });
+  const lead = s.lead ? s.lead(sid) : [];
+  for (const sub of s.subs ?? []) {
+    lead.push(launched(sub.startedAgo, sid, "repl_" + sub.id, sub.id, sub.description));
+    if (sub.notifiedAgo !== undefined) lead.push(...notification(sub.notifiedAgo, sid, sub.id, "repl_" + sub.id, sub.description));
+  }
+  lead.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
+  writeFileSync(path.join(proj, sid + ".jsonl"), jsonl(lead));
+  for (const sub of s.subs ?? []) {
+    const dir = path.join(proj, sid, "subagents");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "agent-" + sub.id + ".jsonl"), jsonl(subRecords(sub, sid)));
+    const meta = { agentType: sub.type ?? "groundwork:worker", isBuiltIn: false, description: sub.description, toolUseId: "repl_" + sub.id, enclosingToolUseId: "toolu_01KBBp4e894CjJQ8qHDw6u8o", spawnDepth: 1, requestShape: "background", requestNonInteractive: true, model: "sonnet", effort: "high"};
+    if (sub.metaFinished) Object.assign(meta, { finished: true });
+    writeFileSync(path.join(dir, "agent-" + sub.id + ".meta.json"), JSON.stringify(meta));
+  }
+}
+
+const HOST = ["--loadavg", "0.5", "--cpus", "4", "--disk-used", "10"];
+
+function run(home: string, extra: string[] = []) {
+  const r = Bun.spawnSync(["python3", "-I", SCRIPT, "--home", home, "--now", String(NOW), ...HOST, ...extra]);
+  if (r.exitCode !== 0) throw new Error("session_watch exited " + r.exitCode + ": " + r.stderr.toString());
+  return { exit: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
+}
+
+const flagLines = (out: string) => out.split("\n").filter((l) => l.startsWith("FLAG "));
+const flagOf = (out: string, kind: string, name: string) => flagLines(out).find((l) => l.startsWith("FLAG " + kind + " " + name + " "));
+
+const runningSub = (over: Partial<Sub> = {}): Sub => ({ id: "a1b2c3d4e5f6a7b8c", description: "fix the cache", startedAgo: 5 * MIN, lastAgo: 30, ...over });
+
+describe("report", () => {
+  test("a live session prints its status, waits, running subagent and open question", () => {
+    const home = build([
+      {
+        name: "alpha",
+        status: "busy",
+        statusAgo: 7 * MIN + 20,
+        lead: (sid) => [
+          human(23 * MIN + 5, sid, "please fix the cache"),
+          assistantText(9 * MIN, sid, "Two ways to go.\nRecommend: Build the lever first, yes?\nThe other is slower."),
+          toolUse(8 * MIN, sid, "toolu_p1", "Poll", {}),
+        ],
+        subs: [runningSub({ startedAgo: 12 * MIN + 10, lastAgo: 3 * MIN + 5, pending: { tool: "Bash", input: { command: "go test ./...", description: "run the portal tests" } } })],
+      },
+    ]);
+    const r = run(home);
+    expect(r.exit).toBe(0);
+    expect(r.out).toMatch(/^## alpha busy \| in status 7m \| last prompt 23m ago$/m);
+    expect(r.out).toMatch(/^ {2}subagent groundwork:worker \| fix the cache \| elapsed 12m \| silent 3m \| pending Bash 3m: run the portal tests$/m);
+    expect(r.out).toMatch(/^ {2}question: Recommend: Build the lever first, yes\?$/m);
+    expect(r.out).not.toContain("The other is slower");
+  });
+
+  test("a waiting session shows what it waits for", () => {
+    const home = build([{ name: "alpha", status: "waiting", waitingFor: "permission prompt", statusAgo: 30 }]);
+    expect(run(home).out).toMatch(/^## alpha waiting \(permission prompt\) \| in status 0m \| last prompt \? ago$/m);
+  });
+
+  test("a task notification or a tool result is not a typed prompt", () => {
+    const home = build([
+      { name: "alpha", lead: (sid) => [human(40 * MIN, sid, "go"), ...notification(2 * MIN, sid, "a9", "repl_a9", "x"), toolResult(1 * MIN, sid, "toolu_zz")] },
+    ]);
+    expect(run(home).out).toMatch(/^## alpha busy \| in status 1m \| last prompt 40m ago$/m);
+  });
+
+  test("a dead pid and a reused pid print nothing", () => {
+    const home = build([
+      { name: "ghost", pid: deadPid(), start: "123456" },
+      { name: "reused", start: "1" },
+      { name: "alive" },
+    ]);
+    const r = run(home);
+    expect(r.out).toContain("## alive ");
+    expect(r.out).not.toContain("ghost");
+    expect(r.out).not.toContain("reused");
+  });
+
+  test("--json carries the same data and the flags", () => {
+    const home = build([
+      {
+        name: "alpha",
+        status: "waiting",
+        waitingFor: "permission prompt",
+        statusAgo: 5 * MIN,
+        subs: [runningSub({ startedAgo: 20 * MIN, lastAgo: 11 * MIN, pending: { tool: "Bash", input: { command: "sleep 99" } } })],
+      },
+    ]);
+    const j = JSON.parse(run(home, ["--json"]).out);
+    expect(j.sessions).toHaveLength(1);
+    const s = j.sessions[0];
+    expect(s.name).toBe("alpha");
+    expect(s.status).toBe("waiting");
+    expect(s.waiting_for).toBe("permission prompt");
+    expect(s.status_minutes).toBeCloseTo(5, 0);
+    expect(s.subagents).toHaveLength(1);
+    expect(s.subagents[0]).toMatchObject({ id: "a1b2c3d4e5f6a7b8c", type: "groundwork:worker", description: "fix the cache" });
+    expect(s.subagents[0].elapsed_minutes).toBeCloseTo(20, 0);
+    expect(s.subagents[0].silent_minutes).toBeCloseTo(11, 0);
+    expect(s.subagents[0].pending.tool).toBe("Bash");
+    const kinds = j.flags.map((f: { kind: string }) => f.kind).sort();
+    expect(kinds).toEqual(["subagent-long", "subagent-silent", "waiting-user"]);
+    expect(j.flags[0]).toHaveProperty("session", "alpha");
+  });
+});
+
+describe("running versus finished subagents", () => {
+  const names = (out: string) => out.split("\n").filter((l) => l.startsWith("  subagent ")).map((l) => l.split(" | ")[1]);
+
+  test("only the subagent with no completion record is listed", () => {
+    const home = build([
+      {
+        name: "alpha",
+        subs: [
+          runningSub({ id: "run1", description: "still going" }),
+          runningSub({ id: "done1", description: "notified", startedAgo: 10 * MIN, lastAgo: 5 * MIN, notifiedAgo: 5 * MIN - 4 }),
+          runningSub({ id: "done2", description: "meta finished", startedAgo: 10 * MIN, lastAgo: 4 * MIN, metaFinished: true }),
+        ],
+      },
+    ]);
+    expect(names(run(home).out)).toEqual(["still going"]);
+  });
+
+  test("a subagent that wrote records after its notification is running again", () => {
+    const home = build([{ name: "alpha", subs: [runningSub({ description: "resumed", startedAgo: 30 * MIN, lastAgo: 20, notifiedAgo: 10 * MIN })] }]);
+    expect(names(run(home).out)).toEqual(["resumed"]);
+  });
+
+  test("a finished subagent raises no flag however old it is", () => {
+    const home = build([{ name: "alpha", subs: [runningSub({ startedAgo: 90 * MIN, lastAgo: 80 * MIN, notifiedAgo: 80 * MIN - 4 })] }]);
+    expect(flagLines(run(home).out)).toEqual([]);
+  });
+
+  test("a subagent whose last record is a user interrupt is stopped, not running", () => {
+    const home = build([
+      {
+        name: "alpha",
+        subs: [
+          runningSub({ id: "int1", description: "interrupted", startedAgo: 40 * MIN, lastAgo: 30 * MIN, interrupted: "[Request interrupted by user]" }),
+          runningSub({ id: "int2", description: "interrupted in a tool", startedAgo: 40 * MIN, lastAgo: 30 * MIN, interrupted: "[Request interrupted by user for tool use]" }),
+          runningSub({ id: "run1", description: "still going" }),
+        ],
+      },
+    ]);
+    const r = run(home);
+    expect(names(r.out)).toEqual(["still going"]);
+    expect(flagLines(r.out)).toEqual([]);
+  });
+
+  test("a notification for a different agent does not finish this one", () => {
+    const home = build([
+      {
+        name: "alpha",
+        lead: (sid) => notification(2 * MIN, sid, "someoneelse", "repl_x", "other"),
+        subs: [runningSub()],
+      },
+    ]);
+    expect(names(run(home).out)).toEqual(["fix the cache"]);
+  });
+});
+
+describe("flags and their thresholds", () => {
+  test("subagent-long fires above 15 minutes of elapsed time and not at 15", () => {
+    const at = build([{ name: "alpha", subs: [runningSub({ startedAgo: 15 * MIN, lastAgo: 20 })] }]);
+    expect(flagOf(run(at).out, "subagent-long", "alpha")).toBeUndefined();
+    const over = build([{ name: "alpha", subs: [runningSub({ startedAgo: 15 * MIN + 1, lastAgo: 20 })] }]);
+    expect(flagOf(run(over).out, "subagent-long", "alpha")).toMatch(/^FLAG subagent-long alpha a1b2c3d4e5f6a7b8c \| .*fix the cache/);
+  });
+
+  test("subagent-silent fires above 10 minutes without a record and not at 10", () => {
+    const at = build([{ name: "alpha", subs: [runningSub({ startedAgo: 14 * MIN, lastAgo: 10 * MIN })] }]);
+    expect(flagOf(run(at).out, "subagent-silent", "alpha")).toBeUndefined();
+    const over = build([{ name: "alpha", subs: [runningSub({ startedAgo: 14 * MIN, lastAgo: 10 * MIN + 1 })] }]);
+    expect(flagOf(run(over).out, "subagent-silent", "alpha")).toMatch(/^FLAG subagent-silent alpha a1b2c3d4e5f6a7b8c \| /);
+  });
+
+  const pollOnly = (ago: number) => (sid: string) => [human(60 * MIN, sid, "go"), toolUse(ago, sid, "toolu_poll", "Poll", {}), toolResult(ago - 1, sid, "toolu_poll")];
+
+  test("lead-waiting fires after more than 10 minutes of Poll-only calls with no subagent", () => {
+    const at = build([{ name: "alpha", statusAgo: 10 * MIN, lead: pollOnly(9 * MIN) }]);
+    expect(flagOf(run(at).out, "lead-waiting", "alpha")).toBeUndefined();
+    const over = build([{ name: "alpha", statusAgo: 10 * MIN + 1, lead: pollOnly(9 * MIN) }]);
+    expect(flagOf(run(over).out, "lead-waiting", "alpha")).toMatch(/^FLAG lead-waiting alpha poll \| /);
+  });
+
+  test("lead-waiting fires when the lead made no tool call at all", () => {
+    const home = build([{ name: "alpha", statusAgo: 11 * MIN, lead: (sid) => [human(60 * MIN, sid, "go")] }]);
+    expect(flagOf(run(home).out, "lead-waiting", "alpha")).toBeDefined();
+  });
+
+  test("lead-waiting stays quiet with a running subagent or when not busy", () => {
+    const withSub = build([{ name: "alpha", statusAgo: 30 * MIN, lead: pollOnly(25 * MIN), subs: [runningSub()] }]);
+    expect(flagOf(run(withSub).out, "lead-waiting", "alpha")).toBeUndefined();
+    const idle = build([{ name: "alpha", status: "idle", statusAgo: 30 * MIN, lead: pollOnly(25 * MIN) }]);
+    expect(flagOf(run(idle).out, "lead-waiting", "alpha")).toBeUndefined();
+  });
+
+  const watchLoop = (sid: string) => {
+    const recs: Rec[] = [human(60 * MIN, sid, "go")];
+    for (let i = 12; i >= 1; i--) {
+      recs.push(toolUse(i * MIN, sid, "toolu_w" + i, "REPL", { code: "await $`gh pr checks 2444`", description: "Watch PR 2444's checks" }));
+      recs.push(toolResult(i * MIN - 1, sid, "toolu_w" + i));
+    }
+    return recs;
+  };
+
+  test("lead-waiting fires for a lead that only re-runs REPL watch scripts and names what it loops on", () => {
+    const home = build([{ name: "alpha", statusAgo: 12 * MIN, lead: watchLoop }]);
+    expect(flagOf(run(home).out, "lead-waiting", "alpha")).toMatch(/^FLAG lead-waiting alpha poll \| .*for 12m.*REPL: Watch PR 2444's checks$/);
+  });
+
+  test("lead-waiting trims the last call's description to 60 characters", () => {
+    const long = "w".repeat(80);
+    const home = build([{ name: "alpha", statusAgo: 40 * MIN, lead: (sid) => [human(60 * MIN, sid, "go"), toolUse(12 * MIN, sid, "toolu_l", "Bash", { command: "x", description: long })] }]);
+    const line = flagOf(run(home).out, "lead-waiting", "alpha") ?? "";
+    expect(line).toContain("Bash: " + "w".repeat(60));
+    expect(line).not.toContain("w".repeat(61));
+  });
+
+  test("lead-waiting names the last call by its command or code when it has no description", () => {
+    const home = build([{ name: "alpha", statusAgo: 40 * MIN, lead: (sid) => [human(60 * MIN, sid, "go"), toolUse(12 * MIN, sid, "toolu_c", "REPL", { code: "await $`gh pr checks 2444`" })] }]);
+    expect(flagOf(run(home).out, "lead-waiting", "alpha")).toContain("REPL: await $`gh pr checks 2444`");
+  });
+
+  test("lead-waiting stays quiet 5 minutes after an Agent dispatch", () => {
+    const home = build([{ name: "alpha", statusAgo: 40 * MIN, lead: (sid) => [...watchLoop(sid), toolUse(5 * MIN, sid, "toolu_ag", "Agent", { description: "fix the cache", prompt: "Read worker.md" })] }]);
+    expect(flagOf(run(home).out, "lead-waiting", "alpha")).toBeUndefined();
+  });
+
+  test("lead-waiting stays quiet 5 minutes after a subagent finished", () => {
+    const home = build([{ name: "alpha", statusAgo: 40 * MIN, lead: watchLoop, subs: [runningSub({ startedAgo: 30 * MIN, lastAgo: 5 * MIN + 4, notifiedAgo: 5 * MIN })] }]);
+    expect(flagOf(run(home).out, "lead-waiting", "alpha")).toBeUndefined();
+  });
+
+  test("lead-waiting stays quiet while a subagent runs", () => {
+    const home = build([{ name: "alpha", statusAgo: 40 * MIN, lead: watchLoop, subs: [runningSub({ startedAgo: 30 * MIN, lastAgo: 20 })] }]);
+    expect(flagOf(run(home).out, "lead-waiting", "alpha")).toBeUndefined();
+  });
+
+  test("lead-waiting stays quiet 5 minutes after a typed prompt", () => {
+    const home = build([{ name: "alpha", statusAgo: 40 * MIN, lead: (sid) => [...watchLoop(sid), human(5 * MIN, sid, "keep going")] }]);
+    expect(flagOf(run(home).out, "lead-waiting", "alpha")).toBeUndefined();
+  });
+
+  test("waiting-user fires after more than 2 minutes in the waiting status", () => {
+    const at = build([{ name: "alpha", status: "waiting", waitingFor: "permission prompt", statusAgo: 2 * MIN }]);
+    expect(flagOf(run(at).out, "waiting-user", "alpha")).toBeUndefined();
+    const over = build([{ name: "alpha", status: "waiting", waitingFor: "permission prompt", statusAgo: 2 * MIN + 1 }]);
+    expect(flagOf(run(over).out, "waiting-user", "alpha")).toMatch(/^FLAG waiting-user alpha permission-prompt \| /);
+  });
+
+  const asks = (sid: string) => [human(60 * MIN, sid, "go"), assistantText(20 * MIN, sid, "Options.\nRecommend: ship it, yes?")];
+
+  test("waiting-user fires for an idle lead that left a Recommend question for more than 15 minutes", () => {
+    const at = build([{ name: "alpha", status: "idle", statusAgo: 15 * MIN, lead: asks }]);
+    expect(flagOf(run(at).out, "waiting-user", "alpha")).toBeUndefined();
+    const over = build([{ name: "alpha", status: "idle", statusAgo: 15 * MIN + 1, lead: asks }]);
+    expect(flagOf(run(over).out, "waiting-user", "alpha")).toMatch(/^FLAG waiting-user alpha recommend \| .*ship it/);
+  });
+
+  test("an idle lead without a Recommend line, or a busy lead with one, is not waiting on the user", () => {
+    const plain = build([{ name: "alpha", status: "idle", statusAgo: 40 * MIN, lead: (sid) => [assistantText(41 * MIN, sid, "All done.")] }]);
+    expect(flagOf(run(plain).out, "waiting-user", "alpha")).toBeUndefined();
+    const busy = build([{ name: "alpha", status: "busy", statusAgo: 40 * MIN, lead: asks }]);
+    expect(flagOf(run(busy).out, "waiting-user", "alpha")).toBeUndefined();
+  });
+
+  test("a Recommend line in an older assistant text does not count, only the last one", () => {
+    const home = build([
+      { name: "alpha", status: "idle", statusAgo: 40 * MIN, lead: (sid) => [assistantText(50 * MIN, sid, "Recommend: old question?"), assistantText(41 * MIN, sid, "Shipped.")] },
+    ]);
+    const r = run(home);
+    expect(flagOf(r.out, "waiting-user", "alpha")).toBeUndefined();
+    expect(r.out).not.toContain("question:");
+  });
+
+  test("host-saturated fires above 1.5 load per cpu and not at it", () => {
+    const home = build([{ name: "alpha" }]);
+    expect(run(home, ["--loadavg", "18", "--cpus", "12"]).out).not.toContain("FLAG host-saturated");
+    expect(run(home, ["--loadavg", "18.1", "--cpus", "12"]).out).toMatch(/^FLAG host-saturated host load \| .*12/m);
+  });
+
+  test("disk fires above 80 percent used and not at 80", () => {
+    const home = build([{ name: "alpha" }]);
+    expect(run(home, ["--disk-used", "80"]).out).not.toContain("FLAG disk");
+    expect(run(home, ["--disk-used", "80.5"]).out).toMatch(/^FLAG disk host home \| /m);
+  });
+
+  test("the real host facts are read when none are injected", () => {
+    const home = build([{ name: "alpha" }]);
+    const r = Bun.spawnSync(["python3", "-I", SCRIPT, "--home", home, "--now", String(NOW), "--json"]);
+    const j = JSON.parse(r.stdout.toString());
+    expect(j.host.cpus).toBeGreaterThan(0);
+    expect(j.host.load1).toBeGreaterThanOrEqual(0);
+    expect(j.host.disk_used_pct).toBeGreaterThan(0);
+  });
+});
+
+describe("read-only", () => {
+  const snapshot = (dir: string): string[] =>
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => {
+        const p = path.join(e.parentPath, e.name);
+        const s = statSync(p);
+        return p + ":" + s.size + ":" + s.mtimeMs;
+      })
+      .sort();
+
+  test("a run changes nothing under HOME", () => {
+    const home = build([{ name: "alpha", subs: [runningSub()] }, { name: "ghost", pid: deadPid(), start: "5" }]);
+    const before = snapshot(home);
+    expect(run(home).exit).toBe(0);
+    expect(snapshot(home)).toEqual(before);
+  });
+});
+
+describe("--watch", () => {
+  async function readLines(proc: ReturnType<typeof Bun.spawn>, want: number, waitMs: number): Promise<string[]> {
+    const lines: string[] = [];
+    let buf = "";
+    const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
+    const deadline = Date.now() + waitMs;
+    while (lines.length < want && Date.now() < deadline) {
+      const next = await Promise.race([reader.read(), new Promise<null>((res) => setTimeout(() => res(null), Math.max(1, deadline - Date.now())))]);
+      if (next === null || next.done) break;
+      buf += new TextDecoder().decode(next.value);
+      const parts = buf.split("\n");
+      buf = parts.pop() ?? "";
+      lines.push(...parts);
+    }
+    reader.releaseLock();
+    return lines;
+  }
+
+  const spawnWatch = (home: string) =>
+    Bun.spawn(["python3", "-I", SCRIPT, "--home", home, "--now", String(NOW), ...HOST, "--watch", "0.2"], { stdout: "pipe", stderr: "pipe" });
+
+  test("a flag prints once across iterations and CLEAR prints when the cause goes away", async () => {
+    const home = build([{ name: "alpha", status: "waiting", waitingFor: "permission prompt", statusAgo: 5 * MIN }]);
+    const proc = spawnWatch(home);
+    try {
+      const first = await readLines(proc, 1, 5000);
+      expect(first).toHaveLength(1);
+      expect(first[0]).toMatch(/^FLAG waiting-user alpha permission-prompt \| /);
+
+      // A second session raises a different flag, proving a later iteration ran without repeating the first.
+      writeSession(home, { name: "beta", status: "waiting", waitingFor: "elicitation", statusAgo: 9 * MIN });
+      const second = await readLines(proc, 1, 5000);
+      expect(second).toHaveLength(1);
+      expect(second[0]).toMatch(/^FLAG waiting-user beta elicitation \| /);
+
+      writeSession(home, { name: "alpha", status: "busy", statusAgo: 10 });
+      const third = await readLines(proc, 1, 5000);
+      expect(third).toEqual(["CLEAR waiting-user alpha permission-prompt"]);
+
+      const rest = await readLines(proc, 1, 800);
+      expect(rest).toEqual([]);
+    } finally {
+      proc.kill();
+    }
+  });
+
+  test("a session that dies clears its flags and a quiet host prints nothing", async () => {
+    const home = build([{ name: "alpha", status: "waiting", waitingFor: "permission prompt", statusAgo: 5 * MIN }, { name: "calm" }]);
+    const proc = spawnWatch(home);
+    try {
+      expect(await readLines(proc, 1, 5000)).toHaveLength(1);
+      writeSession(home, { name: "alpha", status: "waiting", waitingFor: "permission prompt", statusAgo: 5 * MIN, start: "1" });
+      expect(await readLines(proc, 1, 5000)).toEqual(["CLEAR waiting-user alpha permission-prompt"]);
+      expect(await readLines(proc, 1, 800)).toEqual([]);
+    } finally {
+      proc.kill();
+    }
+  });
+});

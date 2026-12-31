@@ -16,6 +16,7 @@ LEAD_WAITING_MIN = 10
 WAITING_USER_MIN = 2
 IDLE_QUESTION_MIN = 15
 LOAD_PER_CPU = 1.5
+LOAD_CLEAR_PER_CPU = 1.2
 DISK_USED_PCT = 80
 LEAD_TAIL_BYTES = 8 * 1024 * 1024
 NOTIFY_TAIL_BYTES = 16 * 1024 * 1024
@@ -289,26 +290,33 @@ def session_flags(s):
     return out
 
 
-def host_flags(host):
+def host_flags(host, saturated=False):
     out = []
     limit = LOAD_PER_CPU * host["cpus"]
-    if host["load1"] > limit:
+    if host["load1"] > round(LOAD_CLEAR_PER_CPU * host["cpus"] if saturated else limit, 6):
         out.append(("host-saturated", "host", "load", "5-minute load %.1f on %d cpus, limit %.1f" % (host["load1"], host["cpus"], limit)))
     if host["disk_used_pct"] > DISK_USED_PCT:
         out.append(("disk", "host", "home", "filesystem holding HOME is %.1f%% used, limit %d%%" % (host["disk_used_pct"], DISK_USED_PCT)))
     return out
 
 
+def host_load(args):
+    if args.loadavg_file is not None:
+        with open(args.loadavg_file) as f:
+            return float(f.read())
+    return args.loadavg if args.loadavg is not None else os.getloadavg()[1]
+
+
 def host_facts(home, args):
     usage = shutil.disk_usage(home)
     return {
-        "load1": args.loadavg if args.loadavg is not None else os.getloadavg()[1],
+        "load1": host_load(args),
         "cpus": args.cpus if args.cpus is not None else (os.cpu_count() or 1),
         "disk_used_pct": args.disk_used if args.disk_used is not None else 100.0 * usage.used / (usage.used + usage.free),
     }
 
 
-def snapshot(args):
+def snapshot(args, saturated=False):
     home = args.home
     now = args.now if args.now is not None else time.time()
     sessions = []
@@ -318,7 +326,7 @@ def snapshot(args):
             sessions.append(collect_session(home, reg, now))
     sessions.sort(key=lambda s: s["name"])
     host = host_facts(home, args)
-    flags = host_flags(host)
+    flags = host_flags(host, saturated)
     for s in sessions:
         flags.extend(session_flags(s))
     return {"now": now, "host": host, "sessions": sessions, "flags": flags}
@@ -354,7 +362,7 @@ def as_json(snap):
 def watch(args):
     seen = {}
     while True:
-        current = {(k, s, sub): d for k, s, sub, d in snapshot(args)["flags"]}
+        current = {(k, s, sub): d for k, s, sub, d in snapshot(args, ("host-saturated", "host", "load") in seen)["flags"]}
         for key, detail in current.items():
             if key not in seen:
                 print("FLAG %s %s %s | %s" % (key + (detail,)), flush=True)
@@ -372,6 +380,7 @@ def main():
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--watch", type=float, metavar="SECONDS", help="loop forever, print each FLAG once and CLEAR when it goes")
     ap.add_argument("--loadavg", type=float, help="5-minute load average to use instead of the host's")
+    ap.add_argument("--loadavg-file", dest="loadavg_file", metavar="PATH", help="file holding one load number, re-read on every snapshot; wins over --loadavg")
     ap.add_argument("--cpus", type=int, help="cpu count to use instead of the host's")
     ap.add_argument("--disk-used", type=float, dest="disk_used", help="percent of the HOME filesystem used, instead of the host's")
     args = ap.parse_args()

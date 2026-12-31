@@ -581,6 +581,73 @@ describe("--watch", () => {
     }
   });
 
+  describe("host-saturated hysteresis", () => {
+    const watchWithLoad = (home: string, loadFile: string) =>
+      Bun.spawn(["python3", "-I", SCRIPT, "--home", home, "--now", String(NOW), ...HOST, "--cpus", "12", "--loadavg-file", loadFile, "--watch", "0.2"], { stdout: "pipe", stderr: "pipe" });
+
+    // readLines abandons a pending read when its wait lapses, which swallows the next chunk, so a quiet stretch mid-stream needs one reader kept for the whole run.
+    function collect(proc: ReturnType<typeof Bun.spawn>) {
+      const lines: string[] = [];
+      let buf = "";
+      void (async () => {
+        const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
+        for (;;) {
+          const next = await reader.read();
+          if (next.done) break;
+          buf += new TextDecoder().decode(next.value);
+          const parts = buf.split("\n");
+          buf = parts.pop() ?? "";
+          lines.push(...parts);
+        }
+      })();
+      return lines;
+    }
+
+    async function until(lines: string[], count: number, waitMs: number) {
+      const deadline = Date.now() + waitMs;
+      while (lines.length < count && Date.now() < deadline) await Bun.sleep(25);
+    }
+
+    function loadFixture() {
+      const home = build([{ name: "calm" }]);
+      const loadFile = path.join(home, "load");
+      writeFileSync(loadFile, "18.1\n");
+      return { home, loadFile };
+    }
+
+    test("stays raised between the clear and raise limits, clears at the clear limit, and needs the raise limit again", async () => {
+      const { home, loadFile } = loadFixture();
+      const proc = watchWithLoad(home, loadFile);
+      const lines = collect(proc);
+      try {
+        await until(lines, 1, 5000);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatch(/^FLAG host-saturated host load \| 5-minute load 18\.1 on 12 cpus, limit 18\.0/);
+
+        writeFileSync(loadFile, "17.0\n");
+        await until(lines, 2, 800);
+        expect(lines).toHaveLength(1);
+
+        writeFileSync(loadFile, "14.4\n");
+        await until(lines, 2, 5000);
+        expect(lines.slice(1)).toEqual(["CLEAR host-saturated host load"]);
+
+        writeFileSync(loadFile, "17.0\n");
+        await until(lines, 3, 800);
+        expect(lines).toHaveLength(2);
+      } finally {
+        proc.kill();
+      }
+    });
+
+    test("a one-shot run at 17.0 on 12 cpus prints no host-saturated flag", () => {
+      const { home, loadFile } = loadFixture();
+      writeFileSync(loadFile, "17.0\n");
+      const { out } = run(home, ["--cpus", "12", "--loadavg-file", loadFile]);
+      expect(flagOf(out, "host-saturated", "host")).toBeUndefined();
+    });
+  });
+
   test("a session that dies clears its flags and a quiet host prints nothing", async () => {
     const home = build([{ name: "alpha", status: "waiting", waitingFor: "permission prompt", statusAgo: 5 * MIN }, { name: "calm" }]);
     const proc = spawnWatch(home);

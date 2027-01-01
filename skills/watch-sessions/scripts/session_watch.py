@@ -135,6 +135,7 @@ def scan_lead(path):
     last_dispatch = None
     last_call = None
     last_text = ""
+    last_text_at = None
     for r in recs:
         t = epoch(r.get("timestamp"))
         if r.get("type") == "assistant":
@@ -148,11 +149,13 @@ def scan_lead(path):
                         last_call = {"tool": b.get("name"), "description": desc}
                 elif b.get("type") == "text" and b.get("text", "").strip():
                     last_text = b["text"]
+                    last_text_at = t
         elif is_human_prompt(r) and t:
             last_prompt = t
             last_text = ""
+            last_text_at = None
     questions = [" ".join(l.split())[:160] for l in last_text.splitlines() if "Recommend:" in l]
-    return {"last_prompt": last_prompt, "last_dispatch": last_dispatch, "last_call": last_call, "questions": questions}
+    return {"last_prompt": last_prompt, "last_dispatch": last_dispatch, "last_call": last_call, "questions": questions, "question_at": last_text_at if questions else None}
 
 
 def notifications(path):
@@ -273,6 +276,7 @@ def collect_session(home, reg, now):
         "last_call": lead["last_call"],
         "subagents": subs,
         "questions": lead["questions"],
+        "question_s": None if lead["question_at"] is None else now - lead["question_at"],
     }
 
 
@@ -297,8 +301,8 @@ def session_flags(s):
             out.append(("lead-waiting", name, "poll", "busy with no subagent, dispatch or typed prompt for %dm%s" % (quiet // 60, last)))
     if s["status"] == "waiting" and s["status_s"] > WAITING_USER_MIN * 60:
         out.append(("waiting-user", name, slug_word(s["waiting_for"]), "waiting for %s for %dm" % (s["waiting_for"] or "the user", s["status_s"] // 60)))
-    if s["status"] == "idle" and s["questions"] and s["status_s"] > IDLE_QUESTION_MIN * 60:
-        out.append(("waiting-user", name, "recommend", "idle for %dm after: %s" % (s["status_s"] // 60, s["questions"][0])))
+    if s["status"] == "idle" and s["questions"] and s["question_s"] is not None and s["question_s"] > IDLE_QUESTION_MIN * 60:
+        out.append(("waiting-user", name, "recommend", "idle for %dm after: %s" % (s["question_s"] // 60, s["questions"][0])))
     return out
 
 

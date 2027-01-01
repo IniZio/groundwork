@@ -569,11 +569,28 @@ describe("flags and their thresholds", () => {
 
   const asks = (sid: string) => [human(60 * MIN, sid, "go"), assistantText(20 * MIN, sid, "Options.\nRecommend: ship it, yes?")];
 
-  test("waiting-user fires for an idle lead that left a Recommend question for more than 15 minutes", () => {
-    const at = build([{ name: "alpha", status: "idle", statusAgo: 15 * MIN, lead: asks }]);
+  const asksAgo = (ago: number) => (sid: string) => [human(ago + 40 * MIN, sid, "go"), assistantText(ago, sid, "Options.\nRecommend: ship it, yes?")];
+
+  test("waiting-user fires for an idle lead whose Recommend question is more than 15 minutes old", () => {
+    const at = build([{ name: "alpha", status: "idle", statusAgo: 40 * MIN, lead: asksAgo(15 * MIN) }]);
     expect(flagOf(run(at).out, "waiting-user", "alpha")).toBeUndefined();
-    const over = build([{ name: "alpha", status: "idle", statusAgo: 15 * MIN + 1, lead: asks }]);
+    const over = build([{ name: "alpha", status: "idle", statusAgo: 40 * MIN, lead: asksAgo(15 * MIN + 1) }]);
     expect(flagOf(run(over).out, "waiting-user", "alpha")).toMatch(/^FLAG waiting-user alpha recommend \| .*ship it/);
+  });
+
+  test("the recommend flag counts minutes from the question, not from the status change a compaction reset", () => {
+    const home = build([{ name: "alpha", status: "idle", statusAgo: 2 * MIN, lead: asksAgo(70 * MIN) }]);
+    expect(flagOf(run(home).out, "waiting-user", "alpha")).toMatch(/^FLAG waiting-user alpha recommend \| idle for 70m after: .*ship it/);
+  });
+
+  test("a question asked 5 minutes ago raises no recommend flag however old the status is", () => {
+    const home = build([{ name: "alpha", status: "idle", statusAgo: 60 * MIN, lead: asksAgo(5 * MIN) }]);
+    expect(flagOf(run(home).out, "waiting-user", "alpha")).toBeUndefined();
+  });
+
+  test("a busy session with an old question raises no recommend flag", () => {
+    const home = build([{ name: "alpha", status: "busy", statusAgo: 2 * MIN, lead: asksAgo(70 * MIN) }]);
+    expect(flagOf(run(home).out, "waiting-user", "alpha")).toBeUndefined();
   });
 
   test("an idle lead without a Recommend line, or a busy lead with one, is not waiting on the user", () => {

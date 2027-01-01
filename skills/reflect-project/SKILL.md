@@ -27,7 +27,7 @@ python3 -I <this skill's folder>/scripts/pr_timeline.py --limit 15
 
 It prints, per merged PR, the minutes from opened to merged, the CI attempts on its head commit and the slowest CI job, then a summary.
 
-To see how workers spend their time, run `python3 -I <this skill's folder>/scripts/worker_shape.py --days 1 "<main checkout>"`. Run it before and after a change to how workers are briefed, with `--since` and `--until` for each window. It prints minutes and tool calls before the first edit, and failed results per worker. Its failed count over-counts, so compare windows and never read it as an absolute.
+To see how workers spend their time, run `python3 -I <this skill's folder>/scripts/worker_shape.py --days 1 "<main checkout>"`. Run it before and after a change to how workers are briefed, with `--since` and `--until` for each window. It prints minutes and tool calls before the first edit, and failed results per worker. Its failed count over-counts, so compare windows and never read it as an absolute. Add `--agent-type SUBSTRING` when a session delegates to agents other than groundwork workers. Add `--session ID_PREFIX` to compare one session's wave. Both repeat, and `--agent-type ""` counts every subagent.
 
 The `slow_commands.py` output has three tables. The family table sums the command rows that share a program, so a family and its commands are the same minutes. The command table has one row per command. The last table lists tests that failed for three or more agents, one row per test module.
 

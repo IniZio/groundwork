@@ -198,3 +198,73 @@ describe("worker_shape.py", () => {
   });
 });
 
+function place(home: string, session: string, w: W): void {
+  const dir = path.join(home, ".claude", "projects", SLUG, session, "subagents");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "agent-" + w.id + ".jsonl"), records(w).join("\n") + "\n");
+  writeFileSync(path.join(dir, "agent-" + w.id + ".meta.json"), JSON.stringify({ agentType: w.type ?? "groundwork:worker", description: w.desc ?? "task " + w.id }));
+}
+
+const G: W = { id: "ggg", type: "general-purpose", desc: "general task", dur: 30, events: [[1, "call"], [3, "Edit"]] };
+const X: W = { id: "xxx", desc: "other session task", dur: 25, events: [[1, "call"], [2, "Edit"]] };
+
+describe("worker_shape.py agent type and session filters", () => {
+  test("the default run skips the non-worker and a general-purpose agent", () => {
+    const r = run(build([A, B, C, N, G]));
+    expect(r.out).toContain("workers: 3 (2 other subagents skipped");
+    expect(r.out).not.toContain("general task");
+  });
+
+  test("agent-type general counts only the general-purpose agent", () => {
+    const j = json(build([A, B, C, N, G]), ["--agent-type", "general"]);
+    expect(j.workers.map((w) => w.description)).toEqual(["general task"]);
+    expect(j.summary.workers).toBe(1);
+    expect(j.summary.skipped_non_workers).toBe(4);
+    expect(j.summary.median_duration_min).toBe(30);
+  });
+
+  test("an empty agent-type counts every subagent with hand-computed medians", () => {
+    const j = json(build([A, B, C, N]), ["--agent-type", ""]);
+    const s = j.summary;
+    expect(s.workers).toBe(4);
+    expect(s.skipped_non_workers).toBe(0);
+    expect(s.worker_hours).toBeCloseTo(210 / 60, 5);
+    expect(s.median_duration_min).toBe(50);
+    expect([s.over_25_min, s.over_45_min]).toEqual([3, 2]);
+    expect(s.median_min_to_first_edit).toBe(5);
+    expect(s.median_calls_before_first_edit).toBe(2);
+    expect(s.never_edited).toBe(1);
+    expect(s.before_edit_share).toBeCloseTo(79 / 210, 5);
+    expect(s.median_failed).toBe(0.5);
+    expect(s.heavy_failed_workers).toBe(1);
+    expect(s.heavy_failed_share).toBeCloseTo(20 / 210, 5);
+    expect(run(build([A, B, C, N]), ["--agent-type", ""]).out).toContain("workers: 4 (0 other subagents skipped");
+  });
+
+  test("two agent-type values count the union", () => {
+    const j = json(build([A, B, C, N, G]), ["--agent-type", "Explore", "--agent-type", "general"]);
+    expect(j.workers.map((w) => w.description).sort()).toEqual(["general task", "search task"]);
+    expect(j.summary.skipped_non_workers).toBe(3);
+  });
+
+  test("session keeps only subagents under a session directory with the prefix", () => {
+    const home = build([A, B]);
+    place(home, "sess-2", X);
+    expect(json(home).workers).toHaveLength(3);
+    expect(json(home, ["--session", "sess-1"]).workers.map((w) => w.description).sort()).toEqual(["alpha task", "beta task"]);
+    expect(json(home, ["--session", "sess-2"]).workers.map((w) => w.description)).toEqual(["other session task"]);
+    expect(json(home, ["--session", "sess-1", "--session", "sess-2"]).workers).toHaveLength(3);
+    expect(run(home, ["--session", "ess-2"]).out.trim()).toBe("no workers in the window");
+  });
+
+  test("the agent type is a table column and a json field", () => {
+    const home = build([A, G]);
+    const r = run(home, ["--agent-type", ""]);
+    const lines = r.out.split("\n");
+    expect(lines.find((l) => l.includes("alpha task"))).toContain("groundwork:worker");
+    expect(lines.find((l) => l.includes("general task"))).toContain("general-purpose");
+    const byDesc = Object.fromEntries(json(home, ["--agent-type", ""]).workers.map((w) => [w.description, w]));
+    expect(byDesc["alpha task"].type).toBe("groundwork:worker");
+    expect(byDesc["general task"].type).toBe("general-purpose");
+  });
+});

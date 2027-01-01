@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """How a project's worker subagents spent their time. Stdlib only. See ../SKILL.md.
 
-Usage: worker_shape.py [--home DIR] [--days N] [--since ISO] [--until ISO] [--min-minutes M] [--json] [repo-or-transcript-dir ...]
+Usage: worker_shape.py [--home DIR] [--days N] [--since ISO] [--until ISO] [--min-minutes M] [--agent-type SUBSTRING]
+                       [--session ID_PREFIX] [--json] [repo-or-transcript-dir ...]
 
 Reads <project>/<session>/subagents/agent-*.jsonl and agent-*.meta.json. For each subagent whose agentType contains
-"worker" it measures the minutes to the first edit, the tool calls before it, and the failed and passed results.
+"worker" (or any --agent-type substring; "" counts all) it measures the minutes to the first edit, the tool calls before it, and the failed and passed results.
 Use it to compare two windows or two projects, for example before and after a plan-before-edit gate. Reads only.
 """
 import argparse
@@ -167,11 +168,11 @@ def print_text(s, workers):
     print("models: " + ", ".join(f"{m} {n}" for m, n in s["models"].items()))
     print()
     print(f"longest workers (top {TOP})")
-    print(f"{'min':>6}{'to edit':>9}{'calls':>7}{'edits':>7}{'failed':>8}{'passed':>8}  {'model':22s}description")
+    print(f"{'min':>6}{'to edit':>9}{'calls':>7}{'edits':>7}{'failed':>8}{'passed':>8}  {'agent type':22s}{'model':22s}description")
     for w in sorted(workers, key=lambda w: -w["duration_min"])[:TOP]:
         edit = "-" if w["min_to_first_edit"] is None else f"{w['min_to_first_edit']:.1f}"
         print(f"{w['duration_min']:6.1f}{edit:>9}{w['calls_before_first_edit']:7d}{w['edits']:7d}{w['failed']:8d}{w['passed']:8d}  "
-              f"{w['model'][:21]:22s}{w['description'][:60]}")
+              f"{w['type'][:21]:22s}{w['model'][:21]:22s}{w['description'][:60]}")
 
 
 def main(argv=None):
@@ -180,22 +181,30 @@ def main(argv=None):
     ap.add_argument("--since", type=iso_arg, metavar="ISO", help="only subagents that started at or after this time")
     ap.add_argument("--until", type=iso_arg, metavar="ISO", help="only subagents that started before this time")
     ap.add_argument("--min-minutes", type=float, default=2.0, dest="min_minutes", help="skip subagents shorter than this (default 2)")
+    ap.add_argument("--agent-type", action="append", dest="agent_types", metavar="SUBSTRING",
+                    help='count subagents whose agentType contains this; repeatable; "" counts all (default worker)')
+    ap.add_argument("--session", action="append", dest="sessions", metavar="ID_PREFIX",
+                    help="only subagents under a session directory whose name starts with this; repeatable (default all)")
     ap.add_argument("--home", help="read transcripts from HOME/.claude instead of the usual config directory")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("dirs", nargs="*", default=["."], metavar="repo-or-transcript-dir")
     args = ap.parse_args(argv)
     start = args.since if args.since is not None else time.time() - args.days * 86400
     end = args.until
+    kinds = args.agent_types if args.agent_types is not None else ["worker"]
+    prefixes = tuple(args.sessions or ())
     rows = []
     for d in (transcript_dir(x, args.home) for x in args.dirs):
         for p in glob.glob(os.path.join(d, "*", "subagents", "agent-*.jsonl")):
+            if prefixes and not os.path.basename(os.path.dirname(os.path.dirname(p))).startswith(prefixes):
+                continue
             if os.path.getmtime(p) < start:
                 continue
             row = scan(p)
             if row and row["start"] >= start and (end is None or row["start"] < end):
                 rows.append(row)
     long_enough = [r for r in rows if r["duration_min"] >= args.min_minutes]
-    workers = [r for r in long_enough if "worker" in r["type"]]
+    workers = [r for r in long_enough if any(k in r["type"] for k in kinds)]
     if not workers:
         print("no workers in the window")
         return

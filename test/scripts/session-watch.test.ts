@@ -202,6 +202,9 @@ function writeSession(home: string, s: Sess) {
   }
 }
 
+// /proc/loadavg order is 1, 5, 15 minutes, then runnable/total and the last pid.
+const loadLine = (five: number, fifteen: number) => `0.00 ${five.toFixed(2)} ${fifteen.toFixed(2)} 1/100 1\n`;
+
 const HOST = ["--loadavg", "0.5", "--cpus", "4", "--disk-used", "10"];
 
 function run(home: string, extra: string[] = []) {
@@ -540,6 +543,22 @@ describe("flags and their thresholds", () => {
     expect(run(home, ["--loadavg", "42.1", "--cpus", "12"]).out).toMatch(/^FLAG host-saturated host load \| .*12/m);
   });
 
+  test("host-saturated ignores a high 5-minute load when the 15-minute load is under the limit", () => {
+    const home = build([{ name: "alpha" }]);
+    const loadFile = path.join(home, "load");
+    writeFileSync(loadFile, loadLine(50, 30));
+    const r = run(home, ["--cpus", "12", "--loadavg-file", loadFile]);
+    expect(r.out).not.toContain("FLAG host-saturated");
+  });
+
+  test("host-saturated names the 15-minute load in its text", () => {
+    const home = build([{ name: "alpha" }]);
+    const loadFile = path.join(home, "load");
+    writeFileSync(loadFile, loadLine(20, 42.1));
+    const r = run(home, ["--cpus", "12", "--loadavg-file", loadFile]);
+    expect(flagOf(r.out, "host-saturated", "host")).toContain("15-minute load 42.1 on 12 cpus, limit 42.0");
+  });
+
   test("disk fires above 80 percent used and not at 80", () => {
     const home = build([{ name: "alpha" }]);
     expect(run(home, ["--disk-used", "80"]).out).not.toContain("FLAG disk");
@@ -551,7 +570,7 @@ describe("flags and their thresholds", () => {
     const r = Bun.spawnSync(["python3", "-I", SCRIPT, "--home", home, "--now", String(NOW), "--json"]);
     const j = JSON.parse(r.stdout.toString());
     expect(j.host.cpus).toBeGreaterThan(0);
-    expect(j.host.load1).toBeGreaterThanOrEqual(0);
+    expect(j.host.load15).toBeGreaterThanOrEqual(0);
     expect(j.host.disk_used_pct).toBeGreaterThan(0);
   });
 });
@@ -651,7 +670,7 @@ describe("--watch", () => {
     function loadFixture() {
       const home = build([{ name: "calm" }]);
       const loadFile = path.join(home, "load");
-      writeFileSync(loadFile, "42.1\n");
+      writeFileSync(loadFile, loadLine(10, 42.1));
       return { home, loadFile };
     }
 
@@ -662,17 +681,17 @@ describe("--watch", () => {
       try {
         await until(lines, 1, 5000);
         expect(lines).toHaveLength(1);
-        expect(lines[0]).toMatch(/^FLAG host-saturated host load \| 5-minute load 42\.1 on 12 cpus, limit 42\.0/);
+        expect(lines[0]).toMatch(/^FLAG host-saturated host load \| 15-minute load 42\.1 on 12 cpus, limit 42\.0/);
 
-        writeFileSync(loadFile, "38.0\n");
+        writeFileSync(loadFile, loadLine(20, 38.0));
         await until(lines, 2, 800);
         expect(lines).toHaveLength(1);
 
-        writeFileSync(loadFile, "36.0\n");
+        writeFileSync(loadFile, loadLine(50, 36.0));
         await until(lines, 2, 5000);
         expect(lines.slice(1)).toEqual(["CLEAR host-saturated host load"]);
 
-        writeFileSync(loadFile, "41.0\n");
+        writeFileSync(loadFile, loadLine(50, 41.0));
         await until(lines, 3, 800);
         expect(lines).toHaveLength(2);
       } finally {

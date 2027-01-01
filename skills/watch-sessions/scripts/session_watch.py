@@ -88,6 +88,8 @@ def text_of(rec):
 def is_human_prompt(rec):
     if rec.get("type") != "user" or rec.get("toolUseResult") or rec.get("isMeta") or rec.get("isSidechain"):
         return False
+    if rec.get("isCompactSummary") or rec.get("isVisibleInTranscriptOnly") or rec.get("rowSource") == "hook":
+        return False
     origin = rec.get("origin")
     if isinstance(origin, dict):
         return origin.get("kind") == "human"
@@ -148,6 +150,7 @@ def scan_lead(path):
                     last_text = b["text"]
         elif is_human_prompt(r) and t:
             last_prompt = t
+            last_text = ""
     questions = [" ".join(l.split())[:160] for l in last_text.splitlines() if "Recommend:" in l]
     return {"last_prompt": last_prompt, "last_dispatch": last_dispatch, "last_call": last_call, "questions": questions}
 

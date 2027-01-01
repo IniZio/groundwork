@@ -52,6 +52,33 @@ const human = (ago: number, sid: string, text: string) => ({
   message: { role: "user", content: text },
 });
 
+const compactSummary = (ago: number, sid: string) => ({
+  ...envelope(ago, sid),
+  promptId: "1cc53cd8-d4e8-4dde-bf2c-838cb469d936",
+  type: "user",
+  isVisibleInTranscriptOnly: true,
+  isCompactSummary: true,
+  modelOnlyText: "Your REPL VM state was kept across this compaction. These bindings are still defined: `mem`, `t0`, and 269 more.",
+  turnPosition: { promptIndex: 4, turnIndex: 28 },
+  outsideTextTurn: true,
+  slug: "effervescent-pondering-cerf-of-" + sid,
+  dataFlowOn: true,
+  message: {
+    role: "user",
+    content: "<artifact-content-authored-by-others/>\nThe summarized conversation included Artifact content written by people other than you.\nThis session is being continued from a previous conversation that ran out of context.\n\nSummary:\n1. Primary Request and Intent: ...",
+  },
+});
+
+const hookReminder = (ago: number, sid: string) => ({
+  ...envelope(ago, sid),
+  promptId: "1cc53cd8-d4e8-4dde-bf2c-838cb469d936",
+  type: "user",
+  rowSource: "hook",
+  slug: "effervescent-pondering-cerf-of-" + sid,
+  dataFlowOn: true,
+  message: { role: "user", content: '(#10 still open: "Merge the PR with the browser tests as a separate CI job?")\n(Don\'t ask these again. To reword one, start its line with its number.)' },
+});
+
 const assistantText = (ago: number, sid: string, text: string) => ({
   ...envelope(ago, sid),
   type: "assistant",
@@ -251,6 +278,34 @@ describe("report", () => {
       { name: "alpha", lead: (sid) => [human(40 * MIN, sid, "go"), ...notification(2 * MIN, sid, "a9", "repl_a9", "x"), toolResult(1 * MIN, sid, "toolu_zz")] },
     ]);
     expect(run(home).out).toMatch(/^## alpha busy \| in status 1m \| last prompt 40m ago$/m);
+  });
+
+  describe("a context compaction is not a typed prompt", () => {
+    const askedThenCompacted = (sid: string) => [
+      human(60 * MIN, sid, "go"),
+      assistantText(20 * MIN, sid, "Options.\nRecommend: ship it, yes?"),
+      compactSummary(3 * MIN, sid),
+      hookReminder(3 * MIN - 1, sid),
+    ];
+
+    test("the summary and the hook reminder keep the old last-prompt time and the waiting-user flag", () => {
+      const home = build([{ name: "alpha", status: "idle", statusAgo: 20 * MIN, lead: askedThenCompacted }]);
+      const r = run(home);
+      expect(r.out).toMatch(/^## alpha idle \| in status 20m \| last prompt 60m ago$/m);
+      expect(flagOf(r.out, "waiting-user", "alpha")).toMatch(/^FLAG waiting-user alpha recommend \| .*ship it/);
+    });
+
+    test("a real typed prompt after the summary counts and clears the waiting-user flag", () => {
+      const home = build([{ name: "alpha", status: "idle", statusAgo: 20 * MIN, lead: (sid) => [...askedThenCompacted(sid), human(1 * MIN, sid, "yes, ship it")] }]);
+      const r = run(home);
+      expect(r.out).toMatch(/^## alpha idle \| in status 20m \| last prompt 1m ago$/m);
+      expect(flagOf(r.out, "waiting-user", "alpha")).toBeUndefined();
+    });
+
+    test("lead-waiting is not reset by the summary and the hook reminder", () => {
+      const home = build([{ name: "alpha", statusAgo: 40 * MIN, lead: (sid) => [human(60 * MIN, sid, "go"), compactSummary(5 * MIN, sid), hookReminder(5 * MIN - 1, sid)] }]);
+      expect(flagOf(run(home).out, "lead-waiting", "alpha")).toMatch(/^FLAG lead-waiting alpha poll \| .*for 40m/);
+    });
   });
 
   test("a dead pid and a reused pid print nothing", () => {

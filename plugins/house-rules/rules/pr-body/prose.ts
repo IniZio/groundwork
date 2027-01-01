@@ -98,14 +98,14 @@ function sentences(text: string): string[] {
   return [...segmenter.segment(visible)].map(({ index, segment }) => text.slice(index, index + segment.length));
 }
 
-function sentenceFindings(sentence: string, pr: boolean): Finding[] {
+function sentenceFindings(sentence: string, pr: boolean, excuseLine = false): Finding[] {
   const out: Finding[] = [];
   const quote = restore(sentence).trim();
   const noCode = sentence.replace(CODE_SPAN, "x");
   const words = wordCount(sentence);
   if (words > MAX_WORDS) out.push({ quote, reason: `sentence has ${words} words; the limit is ${MAX_WORDS} (ASD-STE100)` });
   if (noCode.includes(";")) out.push({ quote, reason: "a semicolon joins clauses; split it into two sentences" });
-  if (/:\s+\S/.test(noCode)) out.push({ quote, reason: "a colon joins clauses mid-sentence; split it into two sentences" });
+  if (/:\s+\S/.test(excuseLine ? noCode.replace(NO_VISIBLE_CHANGE_HEAD, "") : noCode)) out.push({ quote, reason: "a colon joins clauses mid-sentence; split it into two sentences" });
 
   if (pr) {
     const plain = restore(sentence);
@@ -282,20 +282,49 @@ function verificationFindings(markdown: string): Finding[] {
   const { seen, bullets } = topLevelBullets(markdown, "verification");
   if (!seen) return [];
   if (bullets.length === 0) return [{ quote: "## Verification", reason: "section has 0 bullets; it needs at least 1" }];
-  return bullets.filter((b) => !hasEvidence(b) && !isGap(b)).map((b) => ({ quote: b.first, reason: NO_EVIDENCE }));
+  const excused = linkedUiFile(markdown) !== undefined;
+  return bullets.filter((b) => !hasEvidence(b) && !isGap(b) && !(excused && hasExcuse(b.lines))).map((b) => ({ quote: b.first, reason: NO_EVIDENCE }));
 }
 
 const UI_FILE = /\.(?:jspf?|[tj]sx|vue|svelte|astro|html?|s?css|sass|less|erb|ejs|hbs|twig|cshtml|templ|blade\.php)$/i;
 const UI_TEST_FILE = /\.(?:test|spec|stories)\.[^/]+$/i;
 const RAW_BLOB = /github\.com\/[^\s)]+\/blob\/[^\s)]*[?&]raw=true\b/i;
 
-/** A changed screen is shown in `## Verification`, because text output can't show a reviewer how it looks. */
+const STYLE_FILE = /\.(?:css|scss|sass|less|styl)$|(?:^|\/)(?:styles|theme)\//i;
+const ATTACHMENT = /github\.com\/user-attachments\//i;
+const NO_VISIBLE_CHANGE_HEAD = /^\s*no visible change:/i;
+const NO_VISIBLE_CHANGE_LINE = /^(?:[-*]\s+)?no visible change:(.*)$/i;
+const MIN_EXCUSE_WORDS = 4;
+
+/** A `No visible change: <reason>` line starts a line, with an optional dash or star, and gives a reason of at least 4 words. */
+function hasExcuse(lines: string[]): boolean {
+  return lines.some((line) => {
+    const reason = NO_VISIBLE_CHANGE_LINE.exec(line)?.[1] ?? "";
+    return reason.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length >= MIN_EXCUSE_WORDS;
+  });
+}
+
+function linkedUiFile(markdown: string): string | undefined {
+  return linkedFiles(topLevelBullets(markdown, "what changed").text).find((f) => UI_FILE.test(f) && !UI_TEST_FILE.test(f));
+}
+
+const SCREEN_MISSING = (file: string) => `What changed links the UI file ${file} and Verification does not show the screen; attach a before and after screenshot or a video with gh --attach, because text output or a run link is not enough`;
+const EXCUSE_HOWTO = 'If nothing on screen changed, add a Verification line "No visible change: <reason>" with a reason of at least 4 words.';
+
+/** A changed screen is shown in `## Verification`, because text output can't show a reviewer how it looks. A `No visible change` line is the honest exit for a UI file with nothing to show, unless a style file is linked or the section also shows the screen. The rule sees only the body, so a stylesheet changed in the diff but not linked is not seen. */
 function uiEvidenceFindings(markdown: string): Finding[] {
   const { text, bullets } = topLevelBullets(markdown, "verification");
-  if (bullets.every(isGap) || IMAGE.test(text) || MEDIA_TAG.test(text) || RAW_BLOB.test(text)) return [];
-  const file = linkedFiles(topLevelBullets(markdown, "what changed").text).find((f) => UI_FILE.test(f) && !UI_TEST_FILE.test(f));
-  if (file === undefined) return [];
-  return [{ quote: "## Verification", reason: `What changed links the UI file ${file} and Verification does not show the screen; attach a before and after screenshot or a video with gh --attach, because text output or a run link is not enough` }];
+  const file = linkedUiFile(markdown);
+  if (file === undefined || bullets.every(isGap)) return [];
+  const shown = IMAGE.test(text) || MEDIA_TAG.test(text) || RAW_BLOB.test(text) || ATTACHMENT.test(text);
+  const excused = hasExcuse(text.split("\n"));
+  const quote = "## Verification";
+  if (excused && shown) return [{ quote, reason: `What changed links the UI file ${file} and Verification holds both an image or video and a "No visible change" line. A body cannot show the screen and claim there is nothing to show. Remove one of the two.` }];
+  if (shown) return [];
+  const style = linkedFiles(topLevelBullets(markdown, "what changed").text).find((f) => STYLE_FILE.test(f));
+  if (excused && style === undefined) return [];
+  const refusal = excused ? ` That line is refused here because What changed links the style file ${style}, and a style change is visible.` : "";
+  return [{ quote, reason: `${SCREEN_MISSING(file)}. ${EXCUSE_HOWTO}${refusal}` }];
 }
 
 /** Counts what a reader sees on the open page, so fenced code, images, link URLs and `<details>` content are free. A code span counts as one word. */
@@ -314,9 +343,11 @@ export function checkProse(markdown: string, opts: ProseOptions): Finding[] {
   }
   if (!parsed) return [];
   const findings: Finding[] = [];
+  let title = "";
   for (const unit of parsed.units) {
+    if (unit.kind === "heading" && unit.level <= 2) title = restore(unit.text).toLowerCase();
     if (unit.kind !== "prose") continue;
-    for (const sentence of sentences(unit.text)) findings.push(...sentenceFindings(sentence, opts.pr));
+    sentences(unit.text).forEach((sentence, i) => findings.push(...sentenceFindings(sentence, opts.pr, opts.pr && i === 0 && title === "verification")));
   }
   findings.push(...blobFindings(parsed.units.filter((u) => u.kind === "prose").map((u) => restore(u.text)), parsed.hrefs));
   if (opts.pr) findings.push(...headingFindings(parsed.units), ...sectionFindings(parsed.units), ...bulletLinkFindings(markdown), ...pictureFindings(markdown), ...verificationFindings(markdown), ...uiEvidenceFindings(markdown), ...wordCapFindings(parsed.units));

@@ -10,6 +10,9 @@ import { PICTURE_MISSING } from './prose.js';
 const BLOB = 'https://github.com/o/r/blob/6406f6368908bd787d57cfaeaf95635c97149ae0';
 const CHANGED = `## What changed\n\n![how the parts relate](https://example.com/change.png)\n\n- Edits [\`a.ts\`](${BLOB}/a.ts#L1).`;
 const UI_CHANGED = `## What changed\n\n![how the parts relate](https://example.com/change.png)\n\n- Edits [\`page.tsx\`](${BLOB}/web/page.tsx#L1).`;
+const TEMPL_CHANGED = `## What changed\n\n![how the parts relate](https://example.com/change.png)\n\n- Edits [\`inbox.templ\`](${BLOB}/internal/web/inbox.templ#L1).`;
+const TEMPL_TESTS = '- Ran the handler tests.\n\n  ```\n  ok 12 tests\n  ```';
+const NO_VISIBLE = '- No visible change: only the sse-connect stream URL changed, the markup is the same.';
 const VERIFIED = '## Verification\n\n- ![the run](https://example.com/run.png)';
 const REST = CHANGED + '\n\n' + VERIFIED;
 
@@ -22,6 +25,10 @@ export const cases: RuleCases = {
     {
       why: 'a UI file proved with a screenshot',
       code: `## Why\n\nOne fact.\n\n${UI_CHANGED}\n\n${VERIFIED}`,
+    },
+    {
+      why: 'a UI file whose change shows nothing on screen, with a No visible change line under Verification',
+      code: `## Why\n\nOne fact.\n\n${TEMPL_CHANGED}\n\n## Verification\n\n${TEMPL_TESTS}\n${NO_VISIBLE}`,
     },
     {
       why: 'short sentences with one fact each',
@@ -66,7 +73,25 @@ export const cases: RuleCases = {
     {
       why: 'a UI file proved with text output only',
       code: `## Why\n\nOne fact.\n\n${UI_CHANGED}\n\n## Verification\n\n- Output of the run.\n\n  \`\`\`\n  before 1.23\n  after  1.234\n  \`\`\``,
-      findings: [{ ruleId: 'pr-body', message: 'What changed links the UI file web/page.tsx and Verification does not show the screen; attach a before and after screenshot or a video with gh --attach, because text output or a run link is not enough' }],
+      findings: [{ ruleId: 'pr-body', message: 'What changed links the UI file web/page.tsx and Verification does not show the screen; attach a before and after screenshot or a video with gh --attach, because text output or a run link is not enough. If nothing on screen changed, add a Verification line "No visible change: <reason>" with a reason of at least 4 words.' }],
+    },
+    {
+      why: 'a No visible change line beside a linked stylesheet',
+      code: `## Why\n\nOne fact.\n\n## What changed\n\n![how the parts relate](https://example.com/change.png)\n\n- Edits [\`app.css\`](${BLOB}/web/app.css#L1).\n\n## Verification\n\n${TEMPL_TESTS}\n${NO_VISIBLE}`,
+      findings: [{ ruleId: 'pr-body', message: "What changed links the UI file web/app.css and Verification does not show the screen; attach a before and after screenshot or a video with gh --attach, because text output or a run link is not enough. If nothing on screen changed, add a Verification line \"No visible change: <reason>\" with a reason of at least 4 words. That line is refused here because What changed links the style file web/app.css, and a style change is visible." }],
+    },
+    {
+      why: 'a No visible change line beside a screenshot',
+      code: `## Why\n\nOne fact.\n\n${TEMPL_CHANGED}\n\n## Verification\n\n${TEMPL_TESTS}\n- The page after the change. ![after](https://example.com/after.png)\n${NO_VISIBLE}`,
+      findings: [{ ruleId: 'pr-body', message: 'What changed links the UI file internal/web/inbox.templ and Verification holds both an image or video and a "No visible change" line. A body cannot show the screen and claim there is nothing to show. Remove one of the two.' }],
+    },
+    {
+      why: 'a No visible change line with a reason of one word',
+      code: `## Why\n\nOne fact.\n\n${TEMPL_CHANGED}\n\n## Verification\n\n${TEMPL_TESTS}\n- No visible change: n/a`,
+      findings: [
+        { ruleId: 'pr-body', message: 'Verification bullet shows no evidence; add an image, a fenced output or a link to the run, or start it with "Not run." and say why' },
+        { ruleId: 'pr-body', message: "What changed links the UI file internal/web/inbox.templ and Verification does not show the screen; attach a before and after screenshot or a video with gh --attach, because text output or a run link is not enough. If nothing on screen changed, add a Verification line \"No visible change: <reason>\" with a reason of at least 4 words." },
+      ],
     },
     {
       why: 'a Scope heading',

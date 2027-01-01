@@ -37,9 +37,22 @@ A step you cannot make concrete is itself a finding. Either read more until you 
 - Ask the user every open decision in one reply, each as its own question line with a recommendation. One round of questions before the wave costs less than a worker stopped mid-run for each.
 - Hold only the items whose blocker is still open. Start every other item in the same wave.
 
-## 4. Dispatch with the plan
+## 4. Cut for width
 
-Each brief carries the plan sheet, not a description of the problem:
+A plan that one worker executes top to bottom leaves the rest of the host idle. On 2026-12-31 four sessions averaged 1.2 to 1.7 workers while any ran and never passed 4, on a host that carries 10 to 15. The cause was not load. Each lead held one coarse item and dispatched one worker for it.
+
+Cut every plan sheet into slices before you dispatch:
+
+- A slice is a group of steps whose files no other slice touches. Fence by file, not by acceptance criterion.
+- When two slices need the same file, look for the seam: the type, interface, route or fixture they share. Land that as one small slice first, then run the slices that build on it at once.
+- Tests, docs, the proof script and the PR body are slices too when their files are their own. They run beside the implementation, not after it.
+- A heavy check runs through the host slot, so ten workers can edit at once while their long runs take turns.
+
+Then count. State the width you will dispatch and, for each slice you hold back, the file or resource that holds it. A width of 1 or 2 on a task with more than two files needs that sentence, because "it is one change" is usually an uncut plan.
+
+## 5. Dispatch every slice in one message
+
+Send all unheld slices in the same message, so they start together. Each brief carries its part of the plan sheet, not a description of the problem:
 
 - the steps as a checklist of 5 to 9 items, each with its target and its check
 - the base state you recorded, so the worker knows what the first run should print
@@ -51,7 +64,7 @@ Each brief carries the plan sheet, not a description of the problem:
 
 Size the worker to the plan. A plan with every step concrete is routine work for the cheaper model. A plan with an open step goes to the stronger one, or back to step 2.
 
-## 5. Keep the comparison
+## 6. Keep the comparison
 
 Note the time the prewalk began and the time of the first dispatch. After the wave, run:
 
@@ -59,11 +72,11 @@ Note the time the prewalk began and the time of the first dispatch. After the wa
 python3 -I <reflect-project skill folder>/scripts/worker_shape.py --since <first dispatch time> "<main checkout>"
 ```
 
-Compare its failed results per worker, minutes per worker and count over 25 minutes with a wave that had no prewalk. Add the prewalk's own minutes to the wave before you call it faster.
+Compare its failed results per worker, minutes per worker and count over 25 minutes with a wave that had no prewalk. Compare the width too: how many workers ran at once. Add the prewalk's own minutes to the wave before you call it faster.
 
 ## Reply
 
 - Each item: its steps in one line, its check, and its base state.
 - Blockers found: which you cleared, which are question lines below, which hold an item.
-- What was dispatched, and what waits on an answer.
-- After the wave: the comparison from step 5, with the prewalk's own minutes counted.
+- The width dispatched, and what holds each slice that waits.
+- After the wave: the comparison from step 6, with the prewalk's own minutes counted.

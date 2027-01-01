@@ -102,6 +102,14 @@ def interrupted(recs):
     return False
 
 
+def turn_ended(recs):
+    for r in reversed(recs):
+        if r.get("type") in ("user", "assistant"):
+            stopped = (r.get("message") or {}).get("stop_reason") == "end_turn"
+            return r.get("type") == "assistant" and stopped and not any(b.get("type") == "tool_use" for b in blocks(r))
+    return False
+
+
 def pending_calls(recs):
     open_calls = {}
     for r in recs:
@@ -190,7 +198,7 @@ def running_subagents(session_dir, lead_path, now, notified):
         if not stamps:
             continue
         last = max(stamps)
-        if interrupted(recs):
+        if interrupted(recs) or turn_ended(recs):
             continue
         if agent_id in notified:
             if last <= notified[agent_id]:

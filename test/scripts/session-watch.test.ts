@@ -106,6 +106,7 @@ interface Sub {
   pending?: { tool: string; input: Rec };
   metaFinished?: boolean;
   notifiedAgo?: number;
+  endedAgo?: number;
   interrupted?: string;
 }
 
@@ -129,6 +130,16 @@ function subRecords(s: Sub, sid: string): Rec[] {
   const side = (ago: number, extra: Rec) => ({ ...envelope(ago, sid, { isSidechain: true, agentId: s.id }), ...extra });
   const recs: Rec[] = [side(s.startedAgo, { type: "user", message: { role: "user", content: "Read worker.md before anything else." } })];
   const tid = "toolu_" + s.id;
+  if (s.endedAgo !== undefined) {
+    const hook = (ago: number, stdout: string, ms: number) =>
+      side(ago, { type: "attachment", attachment: { type: "hook_success", hookName: "SubagentStop", toolUseID: "672f6d76-238c-4f42-bfa3-7b36e41c1295", hookEvent: "SubagentStop", content: "", stdout, stderr: "", exitCode: 0, command: "bun ${CLAUDE_PLUGIN_ROOT}/src/hooks/gate.ts", durationMs: ms } });
+    recs.push(side(s.endedAgo + 6, { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id: tid, name: "Read", input: { file_path: "/x" } }] } }));
+    recs.push(side(s.endedAgo + 4, { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: tid, content: "ok", is_error: false }] } }));
+    recs.push(side(s.endedAgo, { type: "assistant", message: { role: "assistant", model: "claude-opus-5-5", type: "message", stop_reason: "end_turn", stop_sequence: null, content: [{ type: "text", text: "Nearly everything that asks a person today is either more access or a save." }] } }));
+    recs.push(hook(s.endedAgo, "{}\n", 4), hook(s.endedAgo, "{\"continue\":true}\n", 390));
+    if (s.pending) recs.push(side(s.lastAgo, { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id: tid + "b", name: s.pending.tool, input: s.pending.input }] } }));
+    return recs;
+  }
   if (s.pending) {
     recs.push(side(s.lastAgo, { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id: tid, name: s.pending.tool, input: s.pending.input }] } }));
   } else {
@@ -331,6 +342,35 @@ describe("running versus finished subagents", () => {
       },
     ]);
     expect(names(run(home).out)).toEqual(["fix the cache"]);
+  });
+});
+
+describe("a subagent whose transcript ended its turn", () => {
+  const names = (out: string) => out.split("\n").filter((l) => l.startsWith("  subagent ")).map((l) => l.split(" | ")[1]);
+  const ended = (over: Partial<Sub> = {}) => runningSub({ description: "design read", type: "Plan", startedAgo: 40 * MIN, lastAgo: 30 * MIN, endedAgo: 30 * MIN, ...over });
+
+  test("an end_turn text record followed only by hook attachments is finished: no row, no flag", () => {
+    const r = run(build([{ name: "alpha", subs: [ended()] }]));
+    expect(names(r.out)).toEqual([]);
+    expect(flagLines(r.out)).toEqual([]);
+  });
+
+  test("it is finished even when an earlier run's notification is older than its last record", () => {
+    const r = run(build([{ name: "alpha", subs: [ended({ metaFinished: true, notifiedAgo: 35 * MIN })] }]));
+    expect(names(r.out)).toEqual([]);
+    expect(flagLines(r.out)).toEqual([]);
+  });
+
+  test("a later assistant tool_use record after the end_turn makes it running again", () => {
+    const r = run(build([{ name: "alpha", subs: [ended({ endedAgo: 20 * MIN, lastAgo: 30, pending: { tool: "Bash", input: { command: "go test ./..." } } })] }]));
+    expect(names(r.out)).toEqual(["design read"]);
+    expect(flagLines(r.out).map((l) => l.split(" ")[1])).toEqual(["subagent-long"]);
+  });
+
+  test("a last tool_use with no result for 11 minutes still raises subagent-silent", () => {
+    const r = run(build([{ name: "alpha", subs: [ended({ endedAgo: 20 * MIN, lastAgo: 11 * MIN, pending: { tool: "Bash", input: { command: "sleep 99" } } })] }]));
+    expect(names(r.out)).toEqual(["design read"]);
+    expect(flagOf(r.out, "subagent-silent", "alpha")).toContain("no record for 11m");
   });
 });
 

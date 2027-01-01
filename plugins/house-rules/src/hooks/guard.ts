@@ -12,7 +12,7 @@ import { reconstructPostEdit } from "./lib/pending-edit.js";
 import { fileDirRoot, policyDir } from "./lib/repo-root.js";
 import { readHookInput, type HookInput, type ToolInput } from "./lib/hook-input.js";
 import { languageForPath } from "./languages/registry.js";
-import { sessionBase, addedRanges, diffTextToHunks } from "./lib/work-scope.js";
+import { sessionBase, addedRanges, diffTextToHunks, preImage } from "./lib/work-scope.js";
 import { loadRules } from "../engine/registry.js";
 import { policyForRoot, DEFAULT_IGNORE } from "../engine/policy.js";
 import { createSourceFiles, getDefaultParserFactory } from "../engine/source-file.js";
@@ -87,7 +87,8 @@ type EditEntry = { old_string: string; new_string: string; replace_all?: boolean
 function getBaseText(filePath: string, base: string, repoRoot: string | null): string | null {
   if (!base || base === EMPTY_TREE) return null;
   if (repoRoot === null) return null;
-  const relPath = path.relative(repoRoot, filePath);
+  const pre = preImage(filePath, base);
+  const relPath = pre.kind === "path" ? pre.src : path.relative(repoRoot, filePath);
   const showResult = spawnSync("git", ["-C", repoRoot, "show", `${base}:${relPath}`], { encoding: "utf8" });
   if (showResult.status !== 0) return null;
   return showResult.stdout;

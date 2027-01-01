@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { readTranscript } from '../hooks/lib/transcript.js';
 import { fileDirRoot } from '../hooks/lib/repo-root.js';
-import { addedHunks, allLinesHunk, diffTextToHunks, gateBase, workScope, type WorkScope } from '../hooks/lib/work-scope.js';
+import { addedHunks, allLinesHunk, diffTextToHunks, gateBase, preImage, workScope, type WorkScope } from '../hooks/lib/work-scope.js';
 import { languageForPath } from '../hooks/languages/registry.js';
 import type { ParserFactory } from '../hooks/languages/parse.js';
 import { forbiddenRedirect, inTypedArea, matchPath } from '../config/manifest.mjs';
@@ -293,7 +293,9 @@ export function buildContext(opts: BuildContextOpts): RuleContext {
 
     let baseText: string;
     const base = baseRef();
-    const showResult = spawnSync('git', ['-C', repoRoot, 'show', `${base}:${relPath}`], {
+    const pre = mode === 'guard' ? null : preImage(absPath, base, opts.transcriptPath);
+    const baseSrc = pre?.kind === 'path' ? pre.src : relPath;
+    const showResult = spawnSync('git', ['-C', repoRoot, 'show', `${base}:${baseSrc}`], {
       encoding: 'utf8',
     });
     if (showResult.status === 0) {
@@ -306,7 +308,7 @@ export function buildContext(opts: BuildContextOpts): RuleContext {
     if (mode === 'guard') {
       hunks = diffTextToHunks(baseText, opts.postText ?? '');
     } else {
-      const h = addedHunks(absPath, base, opts.transcriptPath);
+      const h = addedHunks(absPath, base, opts.transcriptPath, pre ?? undefined);
       hunks = h ?? (interpreterCreated.has(relPath) && text !== undefined ? allLinesHunk(text) : undefined);
     }
 

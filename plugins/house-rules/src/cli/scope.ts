@@ -2,7 +2,7 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import { buildContext } from '../engine/context.js';
-import { addedHunks, allLinesHunk } from '../hooks/lib/work-scope.js';
+import { addedHunks, allLinesHunk, preImage } from '../hooks/lib/work-scope.js';
 import type { RuleContext, ScopedFile } from '../engine/types.js';
 import { defaultBase } from './default-base.js';
 import { languageForPath } from '../hooks/languages/registry.js';
@@ -75,14 +75,16 @@ export function buildAllTrackedContext(
     const absPath = path.join(repoRoot, relPath);
     let text: string | undefined;
     try { text = fs.readFileSync(absPath, 'utf8'); } catch { /* file unreadable */ }
-    const showResult = _spawnFn('git', ['-C', repoRoot, 'show', `${effectiveBase}:${relPath}`], { encoding: 'utf8' });
+    const pre = preImage(absPath, effectiveBase);
+    const baseSrc = pre.kind === 'path' ? pre.src : relPath;
+    const showResult = _spawnFn('git', ['-C', repoRoot, 'show', `${effectiveBase}:${baseSrc}`], { encoding: 'utf8' });
     const baseText = showResult.status === 0 ? showResult.stdout : '';
     return {
       path: relPath,
       text,
       lang: languageForPath(relPath) ?? undefined,
       baseText,
-      addedHunks: addedHunks(absPath, effectiveBase) ?? [],
+      addedHunks: addedHunks(absPath, effectiveBase, undefined, pre) ?? [],
       tracked: true,
       sessionCreated: false,
     };

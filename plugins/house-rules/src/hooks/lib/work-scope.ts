@@ -492,13 +492,12 @@ function findRenameSourceFromGit(relPath: string, base: string, repoRoot: string
   return null;
 }
 
-function addedVsCommittedSource(
+function diffVsCommittedSource(
   file: string,
   src: string,
   base: string,
   repoRoot: string,
-): number[] | null {
-  // Resolve src relative to repoRoot
+): string | null {
   const srcAbs = src.startsWith("/") ? src : path.resolve(repoRoot, src);
   const srcRel = path.relative(repoRoot, srcAbs);
 
@@ -509,21 +508,25 @@ function addedVsCommittedSource(
   );
   if (showResult.status !== 0) return null;
 
-  // Write original content to a temp file
   const tmpFile = `/dev/shm/hr-work-scope-orig-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`;
   try {
     writeFileSync(tmpFile, showResult.stdout, "utf8");
     const diffResult = spawnSync(
       "git",
-      ["diff", "--no-index", "--", tmpFile, file],
+      ["diff", "--no-index", "--no-ext-diff", "--unified=0", "--", tmpFile, file],
       { encoding: "utf8" },
     );
     // git diff --no-index exits 1 when there are differences, 0 when identical
     if (diffResult.status !== 0 && diffResult.status !== 1) return null;
-    return parseDiffAdded(diffResult.stdout);
+    return diffResult.stdout;
   } finally {
     try { unlinkSync(tmpFile); } catch { /* ok */ }
   }
+}
+
+function addedVsCommittedSource(file: string, src: string, base: string, repoRoot: string): number[] | null {
+  const diff = diffVsCommittedSource(file, src, base, repoRoot);
+  return diff === null ? null : parseDiffAdded(diff);
 }
 
 export function addedRanges(file: string, base: string, transcriptPath?: string, knownRoot?: string | null): number[] | null {
@@ -670,44 +673,42 @@ export function allLinesHunk(content: string): DiffHunk[] {
   return [{ added: lines.map((_, i) => i + 1), removed: [], removedBaseLineNos: [] }];
 }
 
-export function addedHunks(file: string, base: string, transcriptPath?: string): DiffHunk[] | null {
-  const dir = path.dirname(file);
+/** Where a file's content was at base, following a git rename/copy or the Bash mv/cp that first touched it. */
+export type PreImage =
+  | { kind: "path"; repoRoot: string; relPath: string; src: string }
+  | { kind: "new"; repoRoot: string; relPath: string }
+  | { kind: "unknown" };
 
-  const rootResult = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], {
+export function preImage(file: string, base: string, transcriptPath?: string): PreImage {
+  const rootResult = spawnSync("git", ["-C", path.dirname(file), "rev-parse", "--show-toplevel"], {
     encoding: "utf8",
   });
-  if (rootResult.status !== 0) return null;
+  if (rootResult.status !== 0) return { kind: "unknown" };
   const repoRoot = rootResult.stdout.trim();
 
   let exists = false;
   try { exists = statSync(file).isFile(); } catch { /* ok */ }
-  if (!exists) return null;
+  if (!exists) return { kind: "unknown" };
 
   const relPath = path.relative(repoRoot, file);
+  const at = (src: string): PreImage =>
+    ({ kind: "path", repoRoot, relPath, src: path.relative(repoRoot, path.resolve(repoRoot, src)) });
+  const bashSource = (): string | null => {
+    const touch = transcriptPath ? firstTouchInfo(transcriptPath, file) : null;
+    return touch?.kind === "Bash" ? touch.from : null;
+  };
 
   const isTrackedResult = spawnSync(
     "git",
     ["-C", repoRoot, "ls-files", "--error-unmatch", "--", relPath],
     { encoding: "utf8" },
   );
-
   if (isTrackedResult.status !== 0) {
-    if (!transcriptPath) return null;
-
+    if (!transcriptPath) return { kind: "unknown" };
     const touch = firstTouchInfo(transcriptPath, file);
-    if (!touch) return null;
-
-    if (touch.kind === "Write") {
-      return allLinesHunk(readFileSync(file, "utf8"));
-    }
-
-    if (touch.kind === "Bash") {
-      const addedLines = addedVsCommittedSource(file, touch.from, base, repoRoot);
-      if (!addedLines) return null;
-      return [{ added: addedLines, removed: [], removedBaseLineNos: [] }];
-    }
-
-    return null;
+    if (touch?.kind === "Write") return { kind: "new", repoRoot, relPath };
+    if (touch?.kind === "Bash") return at(touch.from);
+    return { kind: "unknown" };
   }
 
   const catFileResult = spawnSync(
@@ -715,33 +716,31 @@ export function addedHunks(file: string, base: string, transcriptPath?: string):
     ["-C", repoRoot, "cat-file", "-e", `${base}:${relPath}`],
     { encoding: "utf8" },
   );
+  if (catFileResult.status === 0) return at(relPath);
+  const src = findRenameSourceFromGit(relPath, base, repoRoot) ?? bashSource();
+  return src ? at(src) : { kind: "new", repoRoot, relPath };
+}
 
-  if (catFileResult.status !== 0) {
-    const gitSrc = findRenameSourceFromGit(relPath, base, repoRoot);
-    const transcriptSrc =
-      !gitSrc && transcriptPath
-        ? (() => {
-            const touch = firstTouchInfo(transcriptPath, file);
-            return touch?.kind === "Bash" ? touch.from : null;
-          })()
-        : null;
-    const src = gitSrc ?? transcriptSrc;
-    if (src) {
-      const addedLines = addedVsCommittedSource(file, src, base, repoRoot);
-      if (!addedLines) return null;
-      return [{ added: addedLines, removed: [], removedBaseLineNos: [] }];
-    }
-    return allLinesHunk(readFileSync(file, "utf8"));
-  }
+export function addedHunks(
+  file: string,
+  base: string,
+  transcriptPath?: string,
+  pre: PreImage = preImage(file, base, transcriptPath),
+): DiffHunk[] | null {
+  if (pre.kind === "unknown") return null;
+  if (pre.kind === "new") return allLinesHunk(readFileSync(file, "utf8"));
 
-  const diffResult = spawnSync(
-    "git",
-    ["-C", repoRoot, "diff", "--no-ext-diff", "--unified=0", base, "--", relPath],
-    { encoding: "utf8" },
-  );
-  if (diffResult.status !== 0) return null;
-
-  return parseDiffHunks(diffResult.stdout);
+  const diff = pre.src === pre.relPath
+    ? (() => {
+        const r = spawnSync(
+          "git",
+          ["-C", pre.repoRoot, "diff", "--no-ext-diff", "--unified=0", base, "--", pre.relPath],
+          { encoding: "utf8" },
+        );
+        return r.status === 0 ? r.stdout : null;
+      })()
+    : diffVsCommittedSource(file, pre.src, base, pre.repoRoot);
+  return diff === null ? null : parseDiffHunks(diff);
 }
 
 export function diffTextToHunks(baseText: string, postText: string): DiffHunk[] {

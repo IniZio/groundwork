@@ -23,7 +23,7 @@ A flag is a symptom. Spend one script on its cause, and quote what you read.
 
 | Flag | Read next | Usual cause |
 | --- | --- | --- |
-| `host-saturated` (5-minute load over 2.5 per CPU) | `docker ps --format '{{.ID}} {{.Names}}' > names.txt`, then `python3 -I <this skill's folder>/scripts/host_load.py --container-names names.txt`. It samples runnable threads and names their owner: a container or a session's worktree | One check that sizes itself to every core or builds from an empty cache, several suites at once, or stacks left up after a merge |
+| `host-saturated` (5-minute load over 3.5 per CPU) | `docker ps --format '{{.ID}} {{.Names}}' > names.txt`, then `python3 -I <this skill's folder>/scripts/host_load.py --container-names names.txt`. It samples runnable threads and names their owner: a container or a session's worktree | One check that sizes itself to every core or builds from an empty cache, several suites at once, or stacks left up after a merge |
 | `disk` | `du -sh <repo>/.worktrees`, worktree count, each worktree's PR state | Worktrees and volumes of merged PRs |
 | `lead-waiting` (busy over 10 min with no subagent, dispatch or prompt) | The call named in the flag, the lead's last reply, and the PR or run it watches | A CI wait with ready items idle, or a wait on something that will not happen (a load gate on a busy host) |
 | `subagent-long`, `subagent-silent` | The subagent's pending tool call and how long it has run | A suite over 10 minutes, a poll loop, a hung command |

@@ -534,10 +534,10 @@ describe("flags and their thresholds", () => {
     expect(r.out).not.toContain("question:");
   });
 
-  test("host-saturated fires above 1.5 load per cpu and not at it", () => {
+  test("host-saturated fires above 2.5 load per cpu and not at it", () => {
     const home = build([{ name: "alpha" }]);
-    expect(run(home, ["--loadavg", "18", "--cpus", "12"]).out).not.toContain("FLAG host-saturated");
-    expect(run(home, ["--loadavg", "18.1", "--cpus", "12"]).out).toMatch(/^FLAG host-saturated host load \| .*12/m);
+    expect(run(home, ["--loadavg", "30", "--cpus", "12"]).out).not.toContain("FLAG host-saturated");
+    expect(run(home, ["--loadavg", "30.1", "--cpus", "12"]).out).toMatch(/^FLAG host-saturated host load \| .*12/m);
   });
 
   test("disk fires above 80 percent used and not at 80", () => {
@@ -651,7 +651,7 @@ describe("--watch", () => {
     function loadFixture() {
       const home = build([{ name: "calm" }]);
       const loadFile = path.join(home, "load");
-      writeFileSync(loadFile, "18.1\n");
+      writeFileSync(loadFile, "30.1\n");
       return { home, loadFile };
     }
 
@@ -662,17 +662,17 @@ describe("--watch", () => {
       try {
         await until(lines, 1, 5000);
         expect(lines).toHaveLength(1);
-        expect(lines[0]).toMatch(/^FLAG host-saturated host load \| 5-minute load 18\.1 on 12 cpus, limit 18\.0/);
+        expect(lines[0]).toMatch(/^FLAG host-saturated host load \| 5-minute load 30\.1 on 12 cpus, limit 30\.0/);
 
-        writeFileSync(loadFile, "17.0\n");
+        writeFileSync(loadFile, "26.0\n");
         await until(lines, 2, 800);
         expect(lines).toHaveLength(1);
 
-        writeFileSync(loadFile, "14.4\n");
+        writeFileSync(loadFile, "24.0\n");
         await until(lines, 2, 5000);
         expect(lines.slice(1)).toEqual(["CLEAR host-saturated host load"]);
 
-        writeFileSync(loadFile, "17.0\n");
+        writeFileSync(loadFile, "29.0\n");
         await until(lines, 3, 800);
         expect(lines).toHaveLength(2);
       } finally {
@@ -680,9 +680,9 @@ describe("--watch", () => {
       }
     });
 
-    test("a one-shot run at 17.0 on 12 cpus prints no host-saturated flag", () => {
+    test("a one-shot run at 29.0 on 12 cpus prints no host-saturated flag", () => {
       const { home, loadFile } = loadFixture();
-      writeFileSync(loadFile, "17.0\n");
+      writeFileSync(loadFile, "29.0\n");
       const { out } = run(home, ["--cpus", "12", "--loadavg-file", loadFile]);
       expect(flagOf(out, "host-saturated", "host")).toBeUndefined();
     });
@@ -798,18 +798,18 @@ describe("--watch", () => {
       }
     });
 
-    test("host-saturated seeded from state keeps the lower clear level, and without state 17.0 stays quiet until 18.1", async () => {
+    test("host-saturated seeded from state keeps the lower clear level, and without state 26.0 stays quiet until 30.1", async () => {
       const home = build([{ name: "calm" }]);
       const loadFile = path.join(home, "load");
       const stateFile = path.join(home, "watch-state.json");
       const loadArgs = ["--cpus", "12", "--loadavg-file", loadFile];
 
-      writeFileSync(loadFile, "18.1\n");
+      writeFileSync(loadFile, "30.1\n");
       const first = await firstRun(home, stateFile, loadArgs);
       expect(first).toHaveLength(1);
       expect(first[0]).toMatch(/^FLAG host-saturated host load \| /);
 
-      writeFileSync(loadFile, "17.0\n");
+      writeFileSync(loadFile, "26.0\n");
       const held = spawnState(home, stateFile, loadArgs);
       try {
         expect(await readLines(held, 1, 800)).toEqual([]);
@@ -821,7 +821,7 @@ describe("--watch", () => {
       const quiet = spawnState(home, fresh, loadArgs);
       try {
         expect(await readLines(quiet, 1, 800)).toEqual([]);
-        writeFileSync(loadFile, "18.1\n");
+        writeFileSync(loadFile, "30.1\n");
         const raised = await readLines(quiet, 1, 5000);
         expect(raised).toHaveLength(1);
         expect(raised[0]).toMatch(/^FLAG host-saturated host load \| /);

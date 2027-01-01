@@ -1,6 +1,6 @@
 ---
 name: prewalk
-description: Walk a task end to end with the strong model before anyone edits - exact steps, the check for each, and every blocker found by trying it - then hand workers a plan to execute instead of a problem to explore. Use for /prewalk, "prewalk this", "plan it before delegating", "find the blockers first", or before a wave when workers have been looping on failed checks, stopping mid-run to ask for access or a decision, or running past 25 minutes. Opt-in per task, so the same work can be compared with and without it.
+description: Walk a task end to end with the strong model before anyone edits - exact steps, the check for each, and every blocker found by trying it - then hand workers a plan to execute instead of a problem to explore. Use for /prewalk, `/groundwork:newman-mode prewalk <task>`, "prewalk this", "plan it before delegating", "find the blockers first", or before a wave when workers have been looping on failed checks, stopping mid-run to ask for access or a decision, or running past 25 minutes. Opt-in per task, so the same work can be compared with and without it.
 ---
 
 # Prewalk

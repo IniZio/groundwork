@@ -7,16 +7,17 @@ allowed-tools: Bash(bun "${CLAUDE_PLUGIN_ROOT}/scripts/poteto-mode.ts" "${CLAUDE
 
 # Newman mode
 
-This file layers on pstack's poteto-mode, loaded in full under "Base: poteto-mode" at the end. Where the two conflict, this file wins. Read the reference files below when their trigger fires.
+This file layers on pstack's poteto-mode, loaded under "Base: poteto-mode" at the end. On conflict, this file wins. Read a file below when its trigger fires.
 
 | Trigger | File |
 | --- | --- |
+| Args start with `prewalk` | the `groundwork:prewalk` skill first |
 | Writing a PR body, `doc/` page, README or commit | `references/human-prose.md`, in full |
-| Opening or editing a PR | `references/pr-picture.md` too. Every PR body opens `## What changed` with a Projections diagram, also when no screen changed. A changed page also needs a screenshot or video under `## Verification` |
+| Opening or editing a PR | `references/pr-picture.md`. Every PR body opens `## What changed` with a Projections diagram, also when no screen changed. A changed page needs a screenshot or video under `## Verification` |
 | Claiming a test, check or fix works, or reviewing a worker's claim | `references/proof.md` |
 | Briefing, slicing or dispatching subagents | `references/briefs.md` |
-| Creating a Rust or Go project, or setting up its lint, format or CI | `playbooks/<lang>-project.md` |
-| A PR merged, disk above 80%, or asked to clean up worktrees | `playbooks/worktree-cleanup.md` |
+| Creating a Rust or Go project, or its lint, format or CI setup | `playbooks/<lang>-project.md` |
+| A PR merged, disk over 80%, or a worktree cleanup | `playbooks/worktree-cleanup.md` |
 | A network call, fetch or push is slow | `playbooks/slow-network.md` |
 | A merge wave landed, a check or wait passes 2 minutes, or the user says work is slow | the `groundwork:reflect-project` skill |
 

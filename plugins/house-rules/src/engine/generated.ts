@@ -4,9 +4,19 @@ const MARKER = /@generated|DO NOT EDIT/;
 const COMMENT_START = /^\s*(\/\/|\/\*|\*|#|<!--|--|;|%)/;
 const HEADER_LINES = 5;
 
+const MINIFIED_MIN_CHARS = 20000;
+const MINIFIED_MIN_MEAN_LINE = 1000;
+
+function isMinifiedText(text: string): boolean {
+  if (text.length < MINIFIED_MIN_CHARS) return false;
+  let lines = text.endsWith('\n') ? 0 : 1;
+  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) lines++;
+  return text.length / lines > MINIFIED_MIN_MEAN_LINE;
+}
+
 export function isGeneratedText(text: string): boolean {
   const lines = text.split('\n', HEADER_LINES);
-  return lines.some((line) => COMMENT_START.test(line) && MARKER.test(line));
+  return lines.some((line) => COMMENT_START.test(line) && MARKER.test(line)) || isMinifiedText(text);
 }
 
 export function generatedPaths(repoRoot: string, paths: string[]): Set<string> {

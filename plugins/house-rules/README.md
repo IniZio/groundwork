@@ -36,7 +36,7 @@ Per-rule READMEs are generated under `rules/<id>/`. A case that sets rule option
 
 ### Generated and vendored files
 
-Rules skip a file whose first 5 lines hold a comment with `@generated` or `DO NOT EDIT`, and any file that `.gitattributes` marks `linguist-generated` or `linguist-vendored`. artifact-structure still checks them, because a generated file in the wrong directory is a layout fault whatever its content. There is no config key to ignore paths. A key would let each repo carve out exceptions that a reader cannot see from the code; the marker in the file or in `.gitattributes` travels with the file instead.
+Rules skip a file whose first 5 lines hold a comment with `@generated` or `DO NOT EDIT`, and any file that `.gitattributes` marks `linguist-generated` or `linguist-vendored`. They also skip minified text, meaning at least 20000 characters with a mean line length above 1000. artifact-structure still checks them, because a generated file in the wrong directory is a layout fault whatever its content. There is no config key to ignore paths. A key would let each repo carve out exceptions that a reader cannot see from the code; the marker in the file or in `.gitattributes` travels with the file instead.
 
 ## Configuration
 

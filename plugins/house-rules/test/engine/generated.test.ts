@@ -58,6 +58,30 @@ describe('isGeneratedText', () => {
     expect(isGeneratedText('')).toBe(false);
     expect(isGeneratedText('export const a = 1;\n')).toBe(false);
   });
+  it('detects minified text: long and few lines', () => {
+    expect(isGeneratedText('x'.repeat(10000) + '\n' + 'y'.repeat(10000) + '\n' + 'z'.repeat(10000))).toBe(true);
+  });
+  it('is false for ordinary code of the same length', () => {
+    const line = 'export const value = computeSomething(argumentOne, two);';
+    expect(isGeneratedText(Array.from({ length: 520 }, () => line).join('\n'))).toBe(false);
+  });
+  it('is false for a short file with one long line', () => {
+    expect(isGeneratedText('export const svg = "' + 'M'.repeat(5000) + '";\n')).toBe(false);
+  });
+  it('is false for a hand-written file with one long line among many short ones', () => {
+    const short = Array.from({ length: 400 }, (_, i) => `export const v${i} = compute(${i}, "some text here");`);
+    short.splice(200, 0, 'export const blob = "' + 'A'.repeat(3000) + '";');
+    expect(isGeneratedText(short.join('\n') + '\n')).toBe(false);
+  });
+  it('is false for a file just under the length floor even on one line', () => {
+    expect(isGeneratedText('x'.repeat(19999))).toBe(false);
+    expect(isGeneratedText('x'.repeat(20000))).toBe(true);
+  });
+  it('needs a mean line length above 1000, not equal to it', () => {
+    const head = ('x'.repeat(999) + '\n').repeat(24);
+    expect(isGeneratedText(head + 'x'.repeat(1000))).toBe(false);
+    expect(isGeneratedText(head + 'x'.repeat(1001))).toBe(true);
+  });
   it('is false for every real repo file that mentions the markers', () => {
     const hits = walk(PLUGIN_ROOT).filter((p) => !p.endsWith(GO_HEADER_FIXTURE)).filter((p) => {
       const t = readFileSync(p, 'utf8');
@@ -70,6 +94,30 @@ describe('isGeneratedText', () => {
 
 it('treats the Go fixture with a real generated header on line 4 as generated', () => {
   expect(isGeneratedText(readFileSync(join(PLUGIN_ROOT, 'test/fixtures/comment-density/' + GO_HEADER_FIXTURE), 'utf8'))).toBe(true);
+});
+
+describe('check --all skips minified bundles', () => {
+  const CLI = join(PLUGIN_ROOT, 'src/cli/main.ts');
+  it('reports nothing in a minified file and still reports the normal one', () => {
+    const dir = tmpRepo();
+    git(dir, 'config', 'user.email', 'test@example.com');
+    git(dir, 'config', 'user.name', 'Test User');
+    const minified = Array.from({ length: 3 }, (_, n) =>
+      Array.from({ length: 200 }, (_, i) => `function f${n}_${i}(a){return typeof a==="string"?a:""}`).join(';'),
+    ).join('\n');
+    writeFileSync(join(dir, 'bundle.js'), minified);
+    writeFileSync(join(dir, 'a.ts'), 'export const f = (x: unknown) => typeof x === "string";\n');
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '-m', 'init');
+    const env = { ...process.env };
+    delete env.CLAUDE_PROJECT_DIR;
+    const r = spawnSync('bun', [CLI, 'check', '--all', '--format', 'json', '--repo', dir], { cwd: dir, encoding: 'utf8', env });
+    const parsed = JSON.parse(r.stdout) as { findings?: { path: string }[] } | { path: string }[];
+    const rows = Array.isArray(parsed) ? parsed : parsed.findings ?? [];
+    expect(minified.length).toBeGreaterThan(20000);
+    expect(rows.filter((f) => f.path === 'bundle.js')).toEqual([]);
+    expect(rows.some((f) => f.path === 'a.ts')).toBe(true);
+  });
 });
 
 describe('generatedPaths', () => {

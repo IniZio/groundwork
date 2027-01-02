@@ -92,7 +92,7 @@ def is_human_prompt(rec):
         return False
     origin = rec.get("origin")
     if isinstance(origin, dict):
-        return origin.get("kind") == "human"
+        return origin.get("kind") == "human" or origin.get("asUser") is True
     text = text_of(rec).lstrip()
     return bool(text) and not text.startswith(PROMPT_MARKERS) and not any(b.get("type") == "tool_result" for b in blocks(rec))
 

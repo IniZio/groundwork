@@ -79,6 +79,14 @@ const hookReminder = (ago: number, sid: string) => ({
   message: { role: "user", content: '(#10 still open: "Merge the PR with the browser tests as a separate CI job?")\n(Don\'t ask these again. To reword one, start its line with its number.)' },
 });
 
+const pluginAnswer = (ago: number, sid: string, origin: Rec, text: string) => ({
+  ...envelope(ago, sid),
+  promptId: "eb092607-06dc-488e-997e-6293372d6448",
+  type: "user",
+  origin,
+  message: { role: "user", content: text },
+});
+
 const assistantText = (ago: number, sid: string, text: string) => ({
   ...envelope(ago, sid),
   type: "assistant",
@@ -300,6 +308,31 @@ describe("report", () => {
       const r = run(home);
       expect(r.out).toMatch(/^## alpha idle \| in status 20m \| last prompt 1m ago$/m);
       expect(flagOf(r.out, "waiting-user", "alpha")).toBeUndefined();
+    });
+
+    const GW_ANSWER = '#10 A\n(#10 was: "Ship it?")';
+    const answered = (origin: Rec, extra: Rec = {}) => (sid: string) => [...askedThenCompacted(sid), { ...pluginAnswer(1 * MIN, sid, origin, GW_ANSWER), ...extra }];
+
+    test("a groundwork question answer (origin asUser) counts as a prompt and clears the waiting-user flag", () => {
+      const home = build([{ name: "alpha", status: "idle", statusAgo: 20 * MIN, lead: answered({ kind: "plugin", name: "groundwork", asUser: true }) }]);
+      const r = run(home);
+      expect(r.out).toMatch(/^## alpha idle \| in status 20m \| last prompt 1m ago$/m);
+      expect(flagOf(r.out, "waiting-user", "alpha")).toBeUndefined();
+    });
+
+    test("a plugin record without asUser does not count as a prompt", () => {
+      const home = build([{ name: "alpha", status: "idle", statusAgo: 20 * MIN, lead: answered({ kind: "plugin", name: "x" }) }]);
+      const r = run(home);
+      expect(r.out).toMatch(/^## alpha idle \| in status 20m \| last prompt 60m ago$/m);
+      expect(flagOf(r.out, "waiting-user", "alpha")).toMatch(/^FLAG waiting-user alpha recommend \| /);
+    });
+
+    test("a task-notification record and an auto-continuation record do not count as prompts", () => {
+      const notice = (sid: string) => notification(1 * MIN, sid, "a9", "repl_a9", "x");
+      const home = build([{ name: "alpha", status: "idle", statusAgo: 20 * MIN, lead: (sid) => [...askedThenCompacted(sid), ...notice(sid)] }]);
+      expect(run(home).out).toMatch(/^## alpha idle \| in status 20m \| last prompt 60m ago$/m);
+      const auto = build([{ name: "alpha", status: "idle", statusAgo: 20 * MIN, lead: answered({ kind: "auto-continuation" }, { isMeta: true }) }]);
+      expect(run(auto).out).toMatch(/^## alpha idle \| in status 20m \| last prompt 60m ago$/m);
     });
 
     test("lead-waiting is not reset by the summary and the hook reminder", () => {

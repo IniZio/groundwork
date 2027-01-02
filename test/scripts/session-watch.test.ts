@@ -774,6 +774,29 @@ describe("--watch", () => {
     return lines;
   }
 
+  // readLines abandons a pending read when its wait lapses, which swallows the next chunk, so a quiet stretch mid-stream needs one reader kept for the whole run.
+  function collect(proc: ReturnType<typeof Bun.spawn>) {
+    const lines: string[] = [];
+    let buf = "";
+    void (async () => {
+      const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
+      for (;;) {
+        const next = await reader.read();
+        if (next.done) break;
+        buf += new TextDecoder().decode(next.value);
+        const parts = buf.split("\n");
+        buf = parts.pop() ?? "";
+        lines.push(...parts);
+      }
+    })();
+    return lines;
+  }
+
+  async function until(lines: string[], count: number, waitMs: number) {
+    const deadline = Date.now() + waitMs;
+    while (lines.length < count && Date.now() < deadline) await Bun.sleep(25);
+  }
+
   const spawnWatch = (home: string) =>
     Bun.spawn(["python3", "-I", SCRIPT, "--home", home, "--now", String(NOW), ...HOST, "--watch", "0.2"], { stdout: "pipe", stderr: "pipe" });
 
@@ -805,29 +828,6 @@ describe("--watch", () => {
   describe("host-saturated hysteresis", () => {
     const watchWithLoad = (home: string, loadFile: string) =>
       Bun.spawn(["python3", "-I", SCRIPT, "--home", home, "--now", String(NOW), ...HOST, "--cpus", "12", "--loadavg-file", loadFile, "--watch", "0.2"], { stdout: "pipe", stderr: "pipe" });
-
-    // readLines abandons a pending read when its wait lapses, which swallows the next chunk, so a quiet stretch mid-stream needs one reader kept for the whole run.
-    function collect(proc: ReturnType<typeof Bun.spawn>) {
-      const lines: string[] = [];
-      let buf = "";
-      void (async () => {
-        const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
-        for (;;) {
-          const next = await reader.read();
-          if (next.done) break;
-          buf += new TextDecoder().decode(next.value);
-          const parts = buf.split("\n");
-          buf = parts.pop() ?? "";
-          lines.push(...parts);
-        }
-      })();
-      return lines;
-    }
-
-    async function until(lines: string[], count: number, waitMs: number) {
-      const deadline = Date.now() + waitMs;
-      while (lines.length < count && Date.now() < deadline) await Bun.sleep(25);
-    }
 
     function loadFixture() {
       const home = build([{ name: "calm" }]);
@@ -977,6 +977,80 @@ describe("--watch", () => {
       } finally {
         proc.kill();
       }
+    });
+
+    describe("subagent-long re-flag", () => {
+      const SUB_ID = "a1b2c3d4e5f6a7b8c";
+      const stateOf = (home: string) => path.join(home, "watch-state.json");
+      const alphaAt = (home: string, minutes: number, over: Partial<Sub> = {}) =>
+        writeSession(home, { name: "alpha", subs: [runningSub({ startedAgo: minutes * MIN, ...over })] });
+      const spawnLong = (home: string, stateFile: string) =>
+        Bun.spawn(["python3", "-I", SCRIPT, "--home", home, "--now", String(NOW), ...HOST, "--state", stateFile, "--watch", "0.2"], { stdout: "pipe", stderr: "pipe" });
+
+      test("a state file from before the tiers loads, stays quiet at 30 minutes, flags again at 46 and 76, and CLEARs once", async () => {
+        const home = build([]);
+        alphaAt(home, 30);
+        // The state shape written before re-flagging: flag keys and a time, no tiers.
+        writeFileSync(stateOf(home), JSON.stringify({ time: NOW, flags: [["subagent-long", "alpha", SUB_ID]] }));
+        const proc = spawnLong(home, stateOf(home));
+        const lines = collect(proc);
+        try {
+          await until(lines, 1, 800);
+          expect(lines).toEqual([]);
+
+          alphaAt(home, 46);
+          await until(lines, 1, 5000);
+          expect(lines).toHaveLength(1);
+          expect(lines[0]).toMatch(/^FLAG subagent-long alpha a1b2c3d4e5f6a7b8c \| .* running 46m$/);
+
+          alphaAt(home, 50);
+          await until(lines, 2, 800);
+          expect(lines).toHaveLength(1);
+
+          alphaAt(home, 76);
+          await until(lines, 2, 5000);
+          expect(lines).toHaveLength(2);
+          expect(lines[1]).toMatch(/^FLAG subagent-long alpha a1b2c3d4e5f6a7b8c \| .* running 76m$/);
+
+          alphaAt(home, 80, { lastAgo: 5 * MIN, notifiedAgo: 5 * MIN - 4 });
+          await until(lines, 3, 5000);
+          expect(lines.slice(2)).toEqual(["CLEAR subagent-long alpha a1b2c3d4e5f6a7b8c"]);
+          await until(lines, 4, 800);
+          expect(lines).toHaveLength(3);
+        } finally {
+          proc.kill();
+        }
+      });
+
+      test("a restart keeps the tier already shown, so 50 minutes is quiet and 76 minutes flags", async () => {
+        const home = build([]);
+        alphaAt(home, 46);
+        const first = spawnLong(home, stateOf(home));
+        const firstLines = collect(first);
+        try {
+          await until(firstLines, 1, 5000);
+          expect(firstLines).toHaveLength(1);
+          expect(firstLines[0]).toMatch(/running 46m$/);
+          await untilFile(stateOf(home));
+        } finally {
+          first.kill();
+          await first.exited;
+        }
+
+        alphaAt(home, 50);
+        const second = spawnLong(home, stateOf(home));
+        const lines = collect(second);
+        try {
+          await until(lines, 1, 800);
+          expect(lines).toEqual([]);
+          alphaAt(home, 76);
+          await until(lines, 1, 5000);
+          expect(lines).toHaveLength(1);
+          expect(lines[0]).toMatch(/running 76m$/);
+        } finally {
+          second.kill();
+        }
+      });
     });
 
     test("host-saturated seeded from state keeps the lower clear level, and without state 38.0 stays quiet until 42.1", async () => {

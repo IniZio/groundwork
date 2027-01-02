@@ -11,6 +11,8 @@ import sys
 import time
 
 SUBAGENT_LONG_MIN = 25
+SUBAGENT_LONG_REFLAG_MIN = 45
+SUBAGENT_LONG_REFLAG_EVERY_MIN = 30
 SUBAGENT_SILENT_MIN = 10
 LEAD_WAITING_MIN = 10
 WAITING_USER_MIN = 2
@@ -383,13 +385,21 @@ def as_json(snap):
     return clean
 
 
+def long_tier(elapsed_s):
+    """0 until a subagent passes SUBAGENT_LONG_REFLAG_MIN, then 1 and one more for each further SUBAGENT_LONG_REFLAG_EVERY_MIN."""
+    over = elapsed_s - SUBAGENT_LONG_REFLAG_MIN * 60
+    return 1 + int(over // (SUBAGENT_LONG_REFLAG_EVERY_MIN * 60)) if over > 0 else 0
+
+
 def load_state(path, now):
-    """Return the flag keys a previous watch left in path, or {} when the file is missing, stale or unreadable."""
+    """Return {flag key: tier shown} from a previous watch, or {} when the file is missing, stale or unreadable. A file with no tiers reads as tier 0."""
     try:
         with open(path) as f:
             data = json.load(f)
         written = float(data["time"])
-        keys = {tuple(k): None for k in data["flags"]}
+        keys = {tuple(k): 0 for k in data["flags"]}
+        for *k, tier in data.get("tiers", []):
+            keys[tuple(k)] = int(tier)
     except (OSError, ValueError, TypeError, KeyError):
         return {}
     if now - written > STATE_MAX_AGE_MIN * 60 or any(len(k) != 3 for k in keys):
@@ -400,7 +410,7 @@ def load_state(path, now):
 def save_state(path, now, keys):
     tmp = "%s.%d.tmp" % (path, os.getpid())
     with open(tmp, "w") as f:
-        json.dump({"time": now, "flags": [list(k) for k in keys]}, f)
+        json.dump({"time": now, "flags": [list(k) for k in keys], "tiers": [list(k) + [t] for k, t in keys.items() if t]}, f)
     os.replace(tmp, path)
 
 
@@ -409,15 +419,16 @@ def watch(args):
     while True:
         snap = snapshot(args, ("host-saturated", "host", "load") in seen)
         current = {(k, s, sub): d for k, s, sub, d in snap["flags"]}
+        tiers = {("subagent-long", s["name"], a["id"]): long_tier(a["elapsed_s"]) for s in snap["sessions"] for a in s["subagents"]}
         for key, detail in current.items():
-            if key not in seen:
+            if key not in seen or tiers.get(key, 0) > seen[key]:
                 print("FLAG %s %s %s | %s" % (key + (detail,)), flush=True)
         for key in seen:
             if key not in current:
                 print("CLEAR %s %s %s" % key, flush=True)
-        seen = current
+        seen = {key: tiers.get(key, 0) for key in current}
         if args.state:
-            save_state(args.state, snap["now"], current)
+            save_state(args.state, snap["now"], seen)
         time.sleep(args.watch)
 
 
@@ -426,7 +437,7 @@ def main():
     ap.add_argument("--home", default=os.path.expanduser("~"))
     ap.add_argument("--now", type=float, help="epoch seconds to use as the clock")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--watch", type=float, metavar="SECONDS", help="loop forever, print each FLAG once and CLEAR when it goes")
+    ap.add_argument("--watch", type=float, metavar="SECONDS", help="loop forever, print each FLAG once, a subagent-long FLAG again at each later tier, and CLEAR when it goes")
     ap.add_argument("--state", metavar="FILE", help="with --watch, keep the raised flags in FILE so a restarted watch does not repeat them")
     ap.add_argument("--loadavg", type=float, help="15-minute load average to use instead of the host's")
     ap.add_argument("--loadavg-file", dest="loadavg_file", metavar="PATH", help="file holding the 15-minute load number, or a /proc/loadavg line whose third field is used, re-read on every snapshot; wins over --loadavg")

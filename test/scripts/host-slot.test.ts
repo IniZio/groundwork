@@ -95,6 +95,15 @@ describe("host-slot.sh", () => {
     expect(existsSync(mark("inner"))).toBe(true);
   }, 10000);
 
+  test("a nested invocation runs at once when a Makefile overwrote HOST_SLOT", async () => {
+    const p = run(["sh", "-c", `HOST_SLOT=/some/Makefile/value "$0" sh -c '${stamp("inner")}'`, SCRIPT], slotEnv(1));
+    const timer = setTimeout(() => p.kill("SIGKILL"), 5000);
+    const code = await p.exited;
+    clearTimeout(timer);
+    expect(code).toBe(0);
+    expect(existsSync(mark("inner"))).toBe(true);
+  }, 10000);
+
   test("--held exits 0 inside a held slot and non-zero outside", async () => {
     const inside = run(["sh", "-c", `"$0" --held`, SCRIPT], slotEnv(1));
     expect(await inside.exited).toBe(0);

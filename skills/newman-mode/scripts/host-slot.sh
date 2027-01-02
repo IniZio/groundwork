@@ -5,13 +5,15 @@ set -eu
 dir=${HOST_SLOT_DIR:-${MOOR_SLOT_DIR:-/tmp/host-slots}}
 n=${HOST_SLOTS:-${MOOR_HOST_SLOTS:-3}}
 nice_on=${HOST_SLOT_NICE:-${MOOR_HOST_NICE:-1}}
-held=${HOST_SLOT:-${MOOR_HOST_SLOT:-}}
 mine=
-case "$held" in "$dir"/*)
-	mine=$(stat -Lc %d:%i /proc/self/fd/9 2>/dev/null || true)
-	[ "$mine" = "$(stat -Lc %d:%i "$held" 2>/dev/null || echo none)" ] || mine=
-	;;
-esac
+for held in "${HOST_SLOT:-}" "${MOOR_HOST_SLOT:-}"; do
+	case "$held" in "$dir"/*)
+		mine=$(stat -Lc %d:%i /proc/self/fd/9 2>/dev/null || true)
+		[ "$mine" = "$(stat -Lc %d:%i "$held" 2>/dev/null || echo none)" ] || mine=
+		;;
+	esac
+	[ -z "$mine" ] || break
+done
 if [ "$1" = "--held" ]; then
 	[ -n "$mine" ]
 	exit

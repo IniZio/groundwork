@@ -1,6 +1,6 @@
 # groundwork
 
-groundwork is a Claude Code plugin that makes an agent work the way Newman works. It ships `/groundwork:newman-mode`, `/groundwork:reflect-newman-mode`, `/groundwork:reflect-project`, `/groundwork:watch-sessions` and `/groundwork:prewalk`, and installs [pstack](https://github.com/cursor/plugins/tree/main/pstack) and house-rules beside it.
+groundwork is a Claude Code plugin that makes an agent work the way Newman works. It ships `/groundwork:newman-mode`, `/groundwork:reflect-newman-mode`, `/groundwork:reflect-project`, `/groundwork:watch-sessions`, `/groundwork:prewalk` and `/groundwork:deflake`, and installs [pstack](https://github.com/cursor/plugins/tree/main/pstack) and house-rules beside it.
 
 ```mermaid
 flowchart LR
@@ -16,6 +16,7 @@ flowchart LR
 - **reflect-project** ranks a project's shell commands by the agent time they cost. It reads merged PRs for slow or flaky CI and waits on a person. It then fixes the worst of it in the project's own files. A working habit goes to reflect-newman-mode as one proposed edit. It keeps no log. The agent may start it on its own.
 - **watch-sessions** shows what every live Claude Code session on the host waits on. It flags a lead that works alone over 10 minutes and a subagent that runs long or goes silent. It also flags a question waiting on the user, a saturated host and a full disk. The watching session messages the owner with the evidence and never touches what another session owns.
 - **prewalk** is opt-in, one task at a time. The lead walks the task before anyone edits and writes each step with its check. It tries each kind of blocker once, which means access, resources, overlap and decisions. Workers then get a plan to execute, and the same work can be compared with and without it. In newman-mode, start the arguments with `prewalk` to turn it on for that task.
+- **deflake** treats a flaky or slow test as a defect to fix the hour it shows, not a run to repeat. It reproduces the failure on the base commit with a repeat-run script, unloaded and under CPU load. It names the cause class and proves the fix with a failure-rate bound. The agent may start it on its own.
 - **pstack** provides the playbooks: poteto-mode, swarm, pause, orchestrate and the principle skills.
 - **house-rules** blocks commits that break the commit-message preset and edits that add more than 5 comment lines per 100 new lines.
 - **Agents** put cheaper models on cheaper work. `worker` is a copy of pstack's poteto-agent with a 150-turn runaway cap. It stops at the brief's stop rules (three failed tries, 15 minutes without a green check). The caller escalates the receipt to a fresh, stronger agent. The lead cuts work into file-disjoint shards and dispatches one `worker` per shard in one message. `git` and `tracker` (Haiku) run git and issue-tracker operations whose inputs are already decided.

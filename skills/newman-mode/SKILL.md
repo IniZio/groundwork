@@ -20,6 +20,7 @@ This file layers on pstack's poteto-mode, loaded under "Base: poteto-mode" at th
 | A PR merged, disk over 80%, or a worktree cleanup | `playbooks/worktree-cleanup.md` |
 | A network call, fetch or push is slow | `playbooks/slow-network.md` |
 | A merge wave landed, a check or wait passes 2 minutes, or the user says work is slow | the `groundwork:reflect-project` skill |
+| A test fails outside the diff, is rerun, is called flaky or pre-existing, or runs over budget | the `groundwork:deflake` skill |
 
 ## Questions and replies
 
@@ -32,7 +33,7 @@ This file layers on pstack's poteto-mode, loaded under "Base: poteto-mode" at th
 - Show plans and specs as flows and diagrams with few words. When alignment is in doubt, produce a concrete artifact rather than asking. Show a taste call as 2-3 rendered options the turn it arises, at the narrowest width, never one proposal on finished assets.
 - When steering repeats across several turns, stop and write a spec that settles the open points.
 - Before a multi-session effort, write its charter (objective, decisions with a one-line reason each, open questions) into a committed spec, issue or PR, and link it. Reply text gets lost. If you can't post it, record that as a question. Interview first if the objective is unclear.
-- Fold Monitor status (stream lost, reconnected) into the next substantive reply unless it changes what the user should do.
+- Fold Monitor status (stream lost, reconnected) into the next reply unless it changes what the user should do.
 
 ## Autonomy
 
@@ -66,7 +67,7 @@ This file layers on pstack's poteto-mode, loaded under "Base: poteto-mode" at th
 - Check every reassurance, cause or premise ("harmless", "the old code did X") at its source before you rely on it, brief it or send it. Quote the file:line or output, read in the same script.
 - "Done" means it ran for real. Verify on a real sandbox or a safe pilot project, not only unit tests. Build a small tool (CLI, web page) if that lets you test it yourself. Test plugins and hooks as a user installs them, in a clean HOME.
 - Write tests and acceptance criteria before code. Never edit a criterion or a test to match what was delivered.
-- Test suites finish in under 10 minutes. A slower suite is a bug to fix, not a run to wait out. Prefer a local driver or a mock provider in CI.
+- Test suites finish in under 10 minutes. A slower suite or flaky test is a bug to fix the hour seen, not to wait out or rerun. Timeout reruns held four agentic-artifacts workers 54-68 min each (2 Jan 2027). Prefer a local driver or mock provider in CI.
 - A live proof loop over 10 minutes a round is the same bug: iterate inside the kept environment (a message to the running task) before another fresh run; in moor a fresh run a fix cost 55 min to 3 h 17 min where a message took 25 s to 11 min to a confirmed fix.
 - Time-box work. A struggling agent gets 15 minutes without progress, QA gets 30. Then stop and report, or hand the task to a stronger model.
 - Confirm resource cleanup (boxes, VMs, worktrees) on success, failure and cancel.
@@ -82,14 +83,14 @@ This file layers on pstack's poteto-mode, loaded under "Base: poteto-mode" at th
 ## Subagents and sessions
 
 - You are the coordinator. Delegate implementation to subagents, then review their diffs for coupling to one vendor or harness before you accept them. Use `/pstack:swarm` for parallel work. Brief them per `references/briefs.md`. After every dispatch, ask what else can start now. While workers run, scope, brief and dispatch the next unblocked item, raise the one design question that blocks another, and queue the serial live checks. Never end a turn with one worker in flight and ready items idle; that makes you the bottleneck.
-- Route by model tier, per the role lines in `~/.claude/rules/pstack-models.md`. Haiku for clerk work whose every input is decided. Always pass `model` on a poteto-agent spawn: the guard denies a spawn with no `model`. Start routine work on Sonnet, and escalate a folded receipt to a fresh Opus worker instead of resuming the folded one (see `references/briefs.md`).
+- Route by model tier, per the role lines in `~/.claude/rules/pstack-models.md`. Haiku for clerk work whose every input is decided. Start routine work on Sonnet, and escalate a folded receipt to a fresh Opus worker instead of resuming the folded one (see `references/briefs.md`).
   - Sonnet folds early: copy the section "Fold rules for Sonnet briefs" in `references/briefs.md` into every Sonnet poteto-agent brief.
-  - Search: `Explore`, which a hook runs on sonnet. Fan out one Explore per independent question or partition (directory, failure class, symbol family), all in one message. One Explore for a broad sweep is a miss. Never grep, sed or cat your way to a location yourself: in v3.3+ sessions that was a fifth of the coordinator's Bash, spent while no worker ran.
+  - Search: `Explore`, which a hook runs on sonnet. Fan out one Explore per independent question or partition (directory, failure class, symbol family), all in one message. Never grep, sed or cat your way to a location yourself: in v3.3+ sessions that was a fifth of the coordinator's Bash, spent while no worker ran.
   - Clerk work: `groundwork:git` for commits, branches, pushes and PRs with paths and messages you give it. `groundwork:tracker` for Linear or GitHub issue operations whose fields you give it. Rebases, conflicts, partial staging and issue prose stay with you.
 - Give every round, fix rounds and live proofs included, to a fresh worker with the prior report and branch, per poteto-mode. Don't spawn named teammates. In moor, named teammates cost 2.3x per merged PR, because each re-read 150k+ context every call (`evals/session-metrics/teams-review-2026-11-16.md`).
 - You run no command over 60 seconds in the foreground while a ready item is idle. Start it with `run_in_background`, dispatch the next item, and read the result when its notification arrives. In v3.3+ sessions foreground Bash took 18% of coordinator-active time, against 2% in v2.
 - Before any wait on a service, look for its event stream or watch command and hold one connection in the background. A sleep loop over a list call is a miss: in moor a coordinator polled a list endpoint every 60 s for over an hour while the service served an event stream for exactly that.
-- Brief workers to run long suites in the foreground under `timeout` and hand back only with results. Don't resume an agent that is waiting on a background job: it hands back "still waiting" each time. Watch the job yourself or give the finish to a fresh agent.
+- Don't resume an agent that is waiting on a background job: it hands back "still waiting" each time. Watch the job yourself or give the finish to a fresh agent.
 - For questions about another project (a plugin, a provider, a tool the user owns), message that project's Claude session with `SendMessage`. Check that you picked the right session. Send friction with a tool or skill to its owning session as a triage item. Don't work around it silently.
 
 ## Process

@@ -45,10 +45,11 @@ Take a row only when it passes one of these tests. Each test names the table it 
 | 20 or more runs, a median of 5 seconds or more and a p90 above three times the median | Command | Contention or a cold start |
 | `median_slowest_job_min` of 10 or more | PR path | Slow gate |
 | `prs_with_rerun` at a fifth of the PRs or more | PR path | Flaky gate |
+| `failed results: median` per worker higher than in the window before | `worker_shape.py` | Local reruns |
 | A PR that waited over 60 minutes with CI green on the first attempt | PR path | Habit |
 | An item that needed a second worker, or work that was done twice | This session | Habit |
 
-State the ceiling for each pick. It is the row's `% sub` value, or `% lead` for a wait in the lead, and the fix can save no more than that. Drop a pick under 2%. A broken test has no ceiling in the table, so state its agent and red-run counts. A PR path or session pick states the minutes it cost. Take at most one Habit, the one that cost the most.
+State the ceiling for each pick. It is the row's `% sub` value, or `% lead` for a wait in the lead, and the fix can save no more than that. Drop a pick under 2%. A broken test has no ceiling in the table, so state its agent and red-run counts. A PR path, `worker_shape.py` or session pick states the minutes it cost. Local reruns need their own row, because CI rerun share misses them. On 2 Jan 2027 agentic-artifacts reran CI on 2 of 40 PRs. Its median failed results per worker still rose from 2 to 8.5. Take at most one Habit, the one that cost the most.
 
 A row with a high `cut` count ran longer than its time shows. A timeout stopped those runs, or the harness moved them to the background.
 
@@ -60,14 +61,15 @@ Read a few of the real commands and their output in the transcripts before you c
 
 | Kind | Fix to look for |
 | --- | --- |
-| Broken test | Many agents fail the same test, so the project is at fault, not their changes. Look first for an open PR or branch that already fixes it, and ask the user to merge that one. Otherwise reproduce it on the default branch inside an agent worktree, then fix the test or the code. Do this before any other pick, because it also inflates `red %` in the command rows. |
+| Broken test | Many agents fail the same test, so the project is at fault, not their changes. Look first for an open PR or branch that already fixes it, and ask the user to merge that one. Otherwise follow [deflake](../deflake/SKILL.md) to reproduce it on the default branch and fix its cause. Do this before any other pick, because it also inflates `red %` in the command rows. |
 | Wait inside a worker | Read what the loops wait for. For CI or a remote run, the worker hands back when the PR is open or the run has started. The lead watches it in the background and dispatches a fresh worker only on red. For a job the worker started itself, the brief says to run it in the foreground under a timeout and never to poll it. A start-up script that returns before the service is ready gets a flag that blocks until ready. |
 | Wait in the lead | The lead starts the watch in the background and keeps dispatching. It reads the result when the notification arrives. |
 | Check that fails late | Read what the red runs printed first. Compile errors want a cheaper check that fails first, such as a type check or a compile-only target before the tests. Real test failures want a narrower test target. Add either as a named target in the Makefile or task runner. |
 | Fixed cost per agent | A cache or warm state shared across worktrees, a narrower target, or a step that runs once per wave instead of once per worker. |
 | Contention or a cold start | Fewer concurrent builds on the host, a shared build cache, or a pre-warmed copy for new worktrees. |
 | Slow gate | Shard, cache or parallelise the job in the CI config. Or stop blocking merges on it and watch it after merge, said out loud in the PR. Never drop a check silently or weaken an assertion. |
-| Flaky gate | Dispatch a cause worker the hour a rerun is spent. Make CI keep a failed attempt's logs and images first, so the cause is read, not rerun. Name the test and fix it. |
+| Flaky gate | Dispatch a cause worker the hour a rerun is spent. Make CI keep a failed attempt's logs and images first, so the cause is read, not rerun. Name the test and fix it by [deflake](../deflake/SKILL.md). |
+| Local reruns | Read the failed results of the workers with the most. Each rerun of a test the worker did not touch is a flake. Run [deflake](../deflake/SKILL.md) on each. |
 | Habit | Not a project fix. Write the rule as one sentence with the minutes it cost, apply it for the rest of this session, and follow [reflect-newman-mode](../reflect-newman-mode/SKILL.md) from "One learning". Never write it to a log or a memory file. |
 
 Put the fix where humans get it too: the Makefile, a script, CI config or the build config. Add a line to the project's `CLAUDE.md` or `AGENTS.md` only when the fix is a choice of command that no tool can make for the agent. A fix that needs a decision, a new dependency or a change to shared infrastructure goes to the user as a question with a recommendation.

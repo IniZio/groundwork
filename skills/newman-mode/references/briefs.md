@@ -35,7 +35,7 @@ Stop at once, leave your edits in place, and hand back BLOCKED when any of these
 1. A check fails and one edit inside your files doesn't fix it. The same failure on two runs in a row means fold.
 2. A failure sits in a file you don't own, or the build breaks outside your files.
 3. Going green would mean editing a test, assertion, snapshot or mock, adding a skip, or deleting a test.
-4. You want to call a failure pre-existing, flaky, unrelated or environmental. That call belongs to your caller, who can check it against base. A brief, a memory note or a test name is not proof.
+4. You want to call a failure pre-existing, flaky, unrelated or environmental. That call belongs to your caller, who can check it against base. A brief, a memory note or a test name is not proof. The caller then runs the `groundwork:deflake` skill on it.
 5. The brief's premise looks wrong, or the change needs a decision the brief didn't make.
 6. A port, disk or process another agent holds gets in the way.
 7. About 15 minutes pass without a green check.

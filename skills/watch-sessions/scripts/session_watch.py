@@ -26,6 +26,7 @@ SUB_NEWEST_FILES = 4
 NOTE_RE = re.compile(r"<task-id>(\w+)</task-id>")
 SLUG_RE = re.compile(r"[/.]")
 INTERRUPT_PREFIX = "[Request interrupted by user"
+MERGE_RE = re.compile(r"gh pr merge\s+(\d+)")
 PROMPT_MARKERS = ("<task-notification", "<system-reminder", "<local-command", "<command-")
 
 
@@ -155,7 +156,8 @@ def scan_lead(path):
             last_text = ""
             last_text_at = None
     questions = [" ".join(l.split())[:160] for l in last_text.splitlines() if "Recommend:" in l]
-    return {"last_prompt": last_prompt, "last_dispatch": last_dispatch, "last_call": last_call, "questions": questions, "question_at": last_text_at if questions else None}
+    merges = [m.group(1) for l in last_text.splitlines() if "--auto" not in l for m in MERGE_RE.finditer(l)]
+    return {"last_prompt": last_prompt, "last_dispatch": last_dispatch, "last_call": last_call, "questions": questions, "question_at": last_text_at if questions else None, "merge_prs": merges, "merge_at": last_text_at if merges else None}
 
 
 def notifications(path):
@@ -277,6 +279,8 @@ def collect_session(home, reg, now):
         "subagents": subs,
         "questions": lead["questions"],
         "question_s": None if lead["question_at"] is None else now - lead["question_at"],
+        "merge_prs": lead["merge_prs"],
+        "merge_s": None if lead["merge_at"] is None else now - lead["merge_at"],
     }
 
 
@@ -301,8 +305,11 @@ def session_flags(s):
             out.append(("lead-waiting", name, "poll", "busy with no subagent, dispatch or typed prompt for %dm%s" % (quiet // 60, last)))
     if s["status"] == "waiting" and s["status_s"] > WAITING_USER_MIN * 60:
         out.append(("waiting-user", name, slug_word(s["waiting_for"]), "waiting for %s for %dm" % (s["waiting_for"] or "the user", s["status_s"] // 60)))
-    if s["status"] == "idle" and s["questions"] and s["question_s"] is not None and s["question_s"] > IDLE_QUESTION_MIN * 60:
+    stopped = s["status"] in ("idle", "shell")
+    if stopped and s["questions"] and s["question_s"] is not None and s["question_s"] > IDLE_QUESTION_MIN * 60:
         out.append(("waiting-user", name, "recommend", "idle for %dm after: %s" % (s["question_s"] // 60, s["questions"][0])))
+    elif stopped and not s["subagents"] and not s["questions"] and s["merge_prs"] and s["merge_s"] > IDLE_QUESTION_MIN * 60:
+        out.append(("waiting-user", name, "merge", "stopped for %dm with merge commands for the user: PR %s" % (s["merge_s"] // 60, ", ".join(dict.fromkeys(s["merge_prs"])))))
     return out
 
 

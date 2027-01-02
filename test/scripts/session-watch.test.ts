@@ -642,6 +642,63 @@ describe("flags and their thresholds", () => {
     expect(r.out).not.toContain("question:");
   });
 
+  test("a shell-status lead is treated like an idle one for the recommend flag", () => {
+    const home = build([{ name: "alpha", status: "shell", statusAgo: 40 * MIN, lead: asksAgo(20 * MIN) }]);
+    const r = run(home);
+    expect(r.out).toMatch(/^## alpha shell \| in status 40m /m);
+    expect(flagOf(r.out, "waiting-user", "alpha")).toMatch(/^FLAG waiting-user alpha recommend \| idle for 20m after: .*ship it/);
+  });
+
+  describe("merge commands handed to the user", () => {
+    const MERGE = "Both PRs are green.\nMerge them:\ngh pr merge 444 --repo o/r --merge\ngh pr merge 445 --repo o/r --merge\n";
+    const handsMerge = (ago: number, text = MERGE) => (sid: string) => [human(ago + 40 * MIN, sid, "go"), assistantText(ago, sid, text)];
+
+    test("an idle lead whose last text is older than 15 minutes raises waiting-user merge with the PR numbers", () => {
+      const home = build([{ name: "alpha", status: "idle", statusAgo: 50 * MIN, lead: handsMerge(20 * MIN) }]);
+      expect(flagOf(run(home).out, "waiting-user", "alpha")).toBe("FLAG waiting-user alpha merge | stopped for 20m with merge commands for the user: PR 444, 445");
+    });
+
+    test("a shell-status lead raises it too, and the status word prints unchanged", () => {
+      const home = build([{ name: "alpha", status: "shell", statusAgo: 50 * MIN, lead: handsMerge(20 * MIN) }]);
+      const r = run(home);
+      expect(r.out).toMatch(/^## alpha shell \| in status 50m /m);
+      expect(flagOf(r.out, "waiting-user", "alpha")).toMatch(/^FLAG waiting-user alpha merge \| .*PR 444, 445$/);
+    });
+
+    test("it counts from the text, not the status: 15 minutes raises nothing, 15 minutes and a second does", () => {
+      const at = build([{ name: "alpha", status: "idle", statusAgo: 50 * MIN, lead: handsMerge(15 * MIN) }]);
+      expect(flagOf(run(at).out, "waiting-user", "alpha")).toBeUndefined();
+      const over = build([{ name: "alpha", status: "idle", statusAgo: 50 * MIN, lead: handsMerge(15 * MIN + 1) }]);
+      expect(flagOf(run(over).out, "waiting-user", "alpha")).toMatch(/^FLAG waiting-user alpha merge \| /);
+    });
+
+    test("the same text 5 minutes ago raises nothing however old the status is", () => {
+      const home = build([{ name: "alpha", status: "idle", statusAgo: 90 * MIN, lead: handsMerge(5 * MIN) }]);
+      expect(flagOf(run(home).out, "waiting-user", "alpha")).toBeUndefined();
+    });
+
+    test("a typed prompt after the text clears it", () => {
+      const home = build([{ name: "alpha", status: "idle", statusAgo: 50 * MIN, lead: (sid) => [...handsMerge(20 * MIN)(sid), human(2 * MIN, sid, "merged")] }]);
+      expect(flagOf(run(home).out, "waiting-user", "alpha")).toBeUndefined();
+    });
+
+    test("an auto-merge line raises nothing, and a plain line beside it is still reported alone", () => {
+      const auto = build([{ name: "alpha", status: "idle", statusAgo: 50 * MIN, lead: handsMerge(20 * MIN, "Queued:\ngh pr merge 444 --repo o/r --auto --merge\n") }]);
+      expect(flagOf(run(auto).out, "waiting-user", "alpha")).toBeUndefined();
+      const mixed = build([{ name: "alpha", status: "idle", statusAgo: 50 * MIN, lead: handsMerge(20 * MIN, "gh pr merge 444 --auto --merge\ngh pr merge 445 --merge\n") }]);
+      expect(flagOf(run(mixed).out, "waiting-user", "alpha")).toMatch(/PR 445$/);
+    });
+
+    test("a running subagent, a busy status or a question line suppresses it", () => {
+      const withSub = build([{ name: "alpha", status: "idle", statusAgo: 50 * MIN, lead: handsMerge(20 * MIN), subs: [runningSub()] }]);
+      expect(flagOf(run(withSub).out, "waiting-user", "alpha")).toBeUndefined();
+      const busy = build([{ name: "alpha", status: "busy", statusAgo: 2 * MIN, lead: handsMerge(20 * MIN) }]);
+      expect(flagOf(run(busy).out, "waiting-user", "alpha")).toBeUndefined();
+      const asked = build([{ name: "alpha", status: "idle", statusAgo: 50 * MIN, lead: handsMerge(20 * MIN, MERGE + "Recommend: merge both, yes?\n") }]);
+      expect(flagOf(run(asked).out, "waiting-user", "alpha")).toMatch(/^FLAG waiting-user alpha recommend \| /);
+    });
+  });
+
   test("host-saturated fires above 3.5 load per cpu and not at it", () => {
     const home = build([{ name: "alpha" }]);
     expect(run(home, ["--loadavg", "42", "--cpus", "12"]).out).not.toContain("FLAG host-saturated");
